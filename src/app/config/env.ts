@@ -85,8 +85,8 @@ const loadEnvVariables = (): EnvConfig => {
   if (process.env.NODE_ENV === "production") {
     for (const prodSecret of ["JWT_RESET_SECRET", "JWT_OTP_SECRET"]) {
       if (!process.env[prodSecret]) {
-        throw new Error(
-          `Missing required production environment variable ${prodSecret}`
+        console.warn(
+          `[env] ${prodSecret} is not set in production; using HMAC fallback derived from JWT_ACCESS_SECRET.`
         );
       }
     }
