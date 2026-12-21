@@ -1,11 +1,6 @@
 import { Server } from "http";
 import type { NextFunction, Request, Response } from "express";
 import mongoose from "mongoose";
-import app from "./app";
-import { envVars } from "./app/config/env";
-import { connectRedis } from "./app/config/redis.config";
-import { seedDemoAccounts } from "./app/utils/seedDemoAccounts";
-import { seedSuperAdmin } from "./app/utils/seedSuperAdmin";
 
 let server: Server;
 let initPromise: Promise<void> | null = null;
@@ -17,6 +12,15 @@ export const ensureServerReady = async (): Promise<void> => {
   }
   if (!initPromise) {
     initPromise = (async () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { envVars } = require("./app/config/env");
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { connectRedis } = require("./app/config/redis.config");
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { seedSuperAdmin } = require("./app/utils/seedSuperAdmin");
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { seedDemoAccounts } = require("./app/utils/seedDemoAccounts");
+
       await Promise.all([
         connectRedis(),
         mongoose.connection.readyState !== 1
@@ -42,25 +46,25 @@ export const ensureServerReady = async (): Promise<void> => {
   await initPromise;
 };
 
-// Vercel serverless handler: respond to CORS preflight and "/" immediately,
-// and initialize DB/Redis lazily for API requests without crashing on raw Node res.
+// Vercel serverless handler: lazy-load app inside try/catch so boot errors
+// never produce an opaque 500 FUNCTION_INVOCATION_FAILED without diagnostics.
 const vercelHandler = async (req: Request, res: Response, next?: NextFunction) => {
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const app = require("./app").default;
     if (req.method !== "OPTIONS" && req.url !== "/") {
       await ensureServerReady();
     }
     return (
-      app as unknown as (
-        req: Request,
-        res: Response,
-        next?: NextFunction
-      ) => void
+      app as (req: Request, res: Response, next?: NextFunction) => void
     )(req, res, next);
   } catch (error) {
     console.error("Serverless handler error:", error);
     if (!res.headersSent) {
       res.statusCode = 500;
       res.setHeader("Content-Type", "application/json");
+      res.setHeader("Access-Control-Allow-Origin", req.headers.origin || "*");
+      res.setHeader("Access-Control-Allow-Credentials", "true");
       res.end(
         JSON.stringify({
           success: false,
@@ -78,6 +82,10 @@ const vercelHandler = async (req: Request, res: Response, next?: NextFunction) =
 if (!process.env.VERCEL) {
   (async () => {
     try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const app = require("./app").default;
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { envVars } = require("./app/config/env");
       await ensureServerReady();
       server = app.listen(envVars.PORT, () => {
         console.log(`Server is listening to port ${envVars.PORT}`);
