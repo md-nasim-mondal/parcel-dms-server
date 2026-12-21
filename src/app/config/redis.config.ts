@@ -15,6 +15,10 @@ redisClient.on("error", (err) => console.log("Redis Client Error!", err));
 
 export const connectRedis = async () => {
   try {
+    if (!envVars.REDIS_HOST || !envVars.REDIS_PORT) {
+      console.warn("Redis skipped: REDIS_HOST or REDIS_PORT not configured.");
+      return;
+    }
     if (!redisClient.isOpen) {
       await redisClient.connect();
       console.log("redis connected!");
