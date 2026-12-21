@@ -7,14 +7,19 @@ export const redisClient = createClient({
   socket: {
     host: envVars.REDIS_HOST,
     port: Number(envVars.REDIS_PORT),
+    connectTimeout: 5000,
   },
 });
 
 redisClient.on("error", (err) => console.log("Redis Client Error!", err));
 
 export const connectRedis = async () => {
-  if (!redisClient.isOpen) {
-    await redisClient.connect();
-    console.log("redis connected!");
+  try {
+    if (!redisClient.isOpen) {
+      await redisClient.connect();
+      console.log("redis connected!");
+    }
+  } catch (error) {
+    console.warn("Redis connection warning (continuing without Redis):", error);
   }
 };
