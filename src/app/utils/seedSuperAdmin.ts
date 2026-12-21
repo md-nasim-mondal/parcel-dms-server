@@ -5,6 +5,9 @@ import { User } from "../modules/user/user.model";
 
 export const seedSuperAdmin = async () => {
   try {
+    if (!envVars.SUPER_ADMIN_EMAIL || !envVars.SUPER_ADMIN_PASSWORD) {
+      return;
+    }
     const isSuperAdminExist = await User.findOne({
       email: envVars.SUPER_ADMIN_EMAIL,
     });
