@@ -15,7 +15,7 @@ const router = Router();
 
 router.get(
   "/",
-  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN, Role.BRANCH_MANAGER),
   UserControllers.getAllUsers
 );
 router.get("/me", checkAuth(...Object.values(Role)), UserControllers.getMe);
@@ -44,7 +44,7 @@ router.post(
 );
 router.post(
   "/create-delivery-personnel",
-  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN, Role.BRANCH_MANAGER),
   validateRequest(createDeliveryPersonnelZodSchema),
   UserControllers.createDeliveryPersonnel
 );

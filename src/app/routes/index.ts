@@ -9,6 +9,7 @@ import { DeliveryRoutes } from "../modules/delivery/delivery.route";
 import { OperationsRoutes } from "../modules/operations/operations.route";
 import { NotificationRoutes } from "../modules/notification/notification.route";
 import { MessageRoutes } from "../modules/communication/message.route";
+import { BranchRoutes } from "../modules/branch/branch.route";
 
 export const router = Router();
 
@@ -44,6 +45,10 @@ const moduleRoutes = [
   {
     path: "/operations",
     route: OperationsRoutes,
+  },
+  {
+    path: "/branches",
+    route: BranchRoutes,
   },
   {
     path: "/notifications",

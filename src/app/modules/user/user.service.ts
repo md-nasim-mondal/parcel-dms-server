@@ -105,8 +105,17 @@ const updateUser = async (
   return newUpdatedUser;
 };
 
-const getAllUsers = async (query: Record<string, string>) => {
-  const queryBuilder = new QueryBuilder(User.find(), query);
+const getAllUsers = async (
+  query: Record<string, string>,
+  decodedToken?: JwtPayload
+) => {
+  const baseFilter: Record<string, unknown> = {};
+  if (decodedToken?.role === Role.BRANCH_MANAGER) {
+    const manager = await User.findById(decodedToken.userId).select("branch");
+    baseFilter.role = Role.DELIVERY_PERSONNEL;
+    baseFilter.branch = manager?.branch || "Dhaka Metro";
+  }
+  const queryBuilder = new QueryBuilder(User.find(baseFilter), query);
   const usersData = queryBuilder
     .filter()
     .search(userSearchableFields)
@@ -149,10 +158,18 @@ const createAdmin = async (
     throw new AppError(httpStatus.BAD_REQUEST, "User Already Exist");
   }
 
-  if (decodedToken.role == Role.ADMIN && role === Role.SUPER_ADMIN) {
+  if (decodedToken.role === Role.ADMIN && role === Role.SUPER_ADMIN) {
     throw new AppError(
       httpStatus.FORBIDDEN,
       "You are not authorized to create SUPER_ADMIN"
+    );
+  }
+
+  const targetRole = role || Role.ADMIN;
+  if (targetRole === Role.BRANCH_MANAGER && !rest.branch) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "Branch is required for Branch Manager"
     );
   }
 
@@ -164,7 +181,7 @@ const createAdmin = async (
   const user = await User.create({
     email,
     password: hashedPassword,
-    role: Role.ADMIN,
+    role: targetRole,
     ...rest,
   });
 
@@ -172,8 +189,17 @@ const createAdmin = async (
   delete userObj.password;
   return userObj;
 };
-const createDeliveryPersonnel = async (payload: Partial<IUser>) => {
+const createDeliveryPersonnel = async (
+  payload: Partial<IUser>,
+  decodedToken?: JwtPayload
+) => {
   const { email, password, ...rest } = payload;
+
+  let assignedBranch = rest.branch || "Dhaka Metro";
+  if (decodedToken?.role === Role.BRANCH_MANAGER) {
+    const manager = await User.findById(decodedToken.userId).select("branch");
+    assignedBranch = manager?.branch || "Dhaka Metro";
+  }
 
   const isUserExist = await User.findOne({ email });
   if (isUserExist) {
@@ -190,6 +216,7 @@ const createDeliveryPersonnel = async (payload: Partial<IUser>) => {
     password: hashedPassword,
     role: Role.DELIVERY_PERSONNEL,
     ...rest,
+    branch: assignedBranch,
   });
 
   const userObj = user.toObject();

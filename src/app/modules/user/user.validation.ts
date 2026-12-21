@@ -57,7 +57,11 @@ export const createSenderReceiverZodSchema = createUserZodSchema.extend({
 });
 
 export const createAdminZodSchema = createUserZodSchema.extend({
-  role: z.enum([Role.ADMIN, Role.SUPER_ADMIN] as [string, ...string[]]),
+  role: z.enum([Role.ADMIN, Role.SUPER_ADMIN, Role.BRANCH_MANAGER] as [
+    string,
+    ...string[],
+  ]),
+  branch: z.string().min(2).max(60).optional(),
 });
 
 export const createDeliveryPersonnelZodSchema = createUserZodSchema.extend({
