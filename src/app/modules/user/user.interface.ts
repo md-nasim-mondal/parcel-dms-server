@@ -49,6 +49,7 @@ export interface IUser {
   phone?: string;
   picture?: string;
   defaultAddress?: string;
+  branch?: string;
   savedAddresses?: ISavedAddress[];
   migratedFromRole?: string | null;
   isDeleted?: string;
