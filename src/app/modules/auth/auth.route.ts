@@ -30,17 +30,20 @@ router.post(
 router.post("/forgot-password", AuthControllers.forgotPassword);
 router.post(
   "/reset-password",
-  checkAuth(...Object.values(Role)),
   AuthControllers.resetPassword
 );
 
 router.get(
   "/google",
   async (req: Request, res: Response, next: NextFunction) => {
-    const redirect = req.query.redirect || "/";
+    const rawRedirect = typeof req.query.redirect === "string" ? req.query.redirect : "/";
+    const redirect =
+      rawRedirect.startsWith("/") && !rawRedirect.startsWith("//")
+        ? rawRedirect
+        : "/";
     passport.authenticate("google", {
       scope: ["profile", "email"],
-      state: redirect as string,
+      state: redirect,
     })(req, res, next);
   }
 );

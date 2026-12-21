@@ -5,6 +5,10 @@ import { OtpRoutes } from "../modules/otp/otp.route";
 import { ParcelRoutes } from "../modules/parcel/parcel.route";
 import { CouponRoutes } from "../modules/coupon/coupon.route";
 import { StatsRoutes } from "../modules/stats/stats.route";
+import { DeliveryRoutes } from "../modules/delivery/delivery.route";
+import { OperationsRoutes } from "../modules/operations/operations.route";
+import { NotificationRoutes } from "../modules/notification/notification.route";
+import { MessageRoutes } from "../modules/communication/message.route";
 
 export const router = Router();
 
@@ -32,6 +36,22 @@ const moduleRoutes = [
   {
     path: "/stats",
     route: StatsRoutes,
+  },
+  {
+    path: "/delivery",
+    route: DeliveryRoutes,
+  },
+  {
+    path: "/operations",
+    route: OperationsRoutes,
+  },
+  {
+    path: "/notifications",
+    route: NotificationRoutes,
+  },
+  {
+    path: "/messages",
+    route: MessageRoutes,
   },
 ];
 

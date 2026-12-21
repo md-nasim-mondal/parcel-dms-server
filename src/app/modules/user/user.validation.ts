@@ -52,15 +52,8 @@ export const createUserZodSchema = z.object({
 
 export const createSenderReceiverZodSchema = createUserZodSchema.extend({
   role: z
-    .enum([Role.SENDER, Role.RECEIVER] as [string, ...string[]])
-    .optional()
-    .refine(
-      (val) =>
-        val === undefined || val === Role.SENDER || val === Role.RECEIVER,
-      {
-        message: "Role must be either 'SENDER' or 'RECEIVER'",
-      }
-    ),
+    .enum([Role.CUSTOMER, Role.SENDER, Role.RECEIVER] as [string, ...string[]])
+    .optional(),
 });
 
 export const createAdminZodSchema = createUserZodSchema.extend({
@@ -102,4 +95,16 @@ export const updateUserZodSchema = z.object({
 
 export const updateUserBlockedStatusSchema = z.object({
   isActive: z.enum(Object.values(IsActive) as [string]),
+});
+
+export const addSavedAddressZodSchema = z.object({
+  label: z.string().min(1, "Label is required").max(40),
+  address: z.string().min(3, "Address is required").max(250),
+  district: z.string().max(60).optional(),
+  city: z.string().max(60).optional(),
+  area: z.string().max(60).optional(),
+  postalCode: z.string().max(20).optional(),
+  contactName: z.string().max(80).optional(),
+  contactPhone: z.string().max(20).optional(),
+  isDefault: z.boolean().optional(),
 });

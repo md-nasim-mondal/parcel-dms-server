@@ -21,14 +21,9 @@ import { redisClient } from "../../config/redis.config";
 const createUser = async (payload: Partial<IUser>) => {
   const { email, password, role, ...rest } = payload;
 
-  let userRole = "";
-  if (role === undefined) {
-    userRole = Role.SENDER;
-  } else {
-    userRole = role;
-  }
+  const userRole = role || Role.CUSTOMER;
 
-  if (![Role.SENDER, Role.RECEIVER].includes(userRole as Role)) {
+  if (![Role.CUSTOMER, Role.SENDER, Role.RECEIVER].includes(userRole as Role)) {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid role!");
   }
 
@@ -51,7 +46,7 @@ const createUser = async (payload: Partial<IUser>) => {
   const user = await User.create({
     email,
     password: hashedPassword,
-    role,
+    role: userRole,
     auths: [authProvider],
     ...rest,
   });
@@ -77,7 +72,9 @@ const createUser = async (payload: Partial<IUser>) => {
     },
   });
 
-  return user;
+  const userObj = user.toObject();
+  delete userObj.password;
+  return userObj;
 };
 
 const getNewAccessToken = async (refreshToken: string) => {
@@ -94,7 +91,7 @@ const changePassword = async (
   newPassword: string,
   decodedToken: JwtPayload
 ) => {
-  const user = await User.findById(decodedToken.userId);
+  const user = await User.findById(decodedToken.userId).select("+password");
 
   const isOldPasswordMatch = await bcryptjs.compare(
     oldPassword,
@@ -109,7 +106,7 @@ const changePassword = async (
     Number(envVars.BCRYPT_SALT_ROUND)
   );
 
-  user!.save();
+  await user!.save();
 };
 const resetPassword = async (
   payload: Record<string, any>,
@@ -133,7 +130,7 @@ const resetPassword = async (
   await userIsExist.save();
 };
 const setPassword = async (userId: string, plainPassword: string) => {
-  const user = await User.findById(userId);
+  const user = await User.findById(userId).select("+password");
   if (!user) {
     throw new AppError(404, "User Not Found!");
   }
@@ -188,9 +185,10 @@ const forgotPassword = async (email: string) => {
     userId: userIsExist._id,
     email: userIsExist.email,
     role: userIsExist.role,
+    purpose: "password-reset",
   };
 
-  const resetToken = jwt.sign(jwtPayload, envVars.JWT_ACCESS_SECRET, {
+  const resetToken = jwt.sign(jwtPayload, envVars.JWT_RESET_SECRET, {
     expiresIn: "10m",
   });
 

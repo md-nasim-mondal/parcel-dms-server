@@ -50,7 +50,7 @@ export const createCouponZodSchema = z.object({
 });
 
 // ----------------- Parcel Schema (Admin Create) -----------------
-export const createParcelByAdminZodSchema = createParcelZodSchema.extend({
+export const createParcelByAdminZodSchema = createParcelZodSchema.safeExtend({
   senderEmail: z
     .string()
     .min(5, { message: "Email must be at least 5 characters long." })

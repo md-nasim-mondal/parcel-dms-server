@@ -2,7 +2,7 @@ import bcryptjs from "bcryptjs";
 import httpStatus from "http-status-codes";
 import { JwtPayload } from "jsonwebtoken";
 import AppError from "../../errorHelpers/AppError";
-import { IUser, Role, IsActive } from "./user.interface";
+import { IUser, ISavedAddress, Role, IsActive, isCustomerRole } from "./user.interface";
 import { User } from "./user.model";
 import { QueryBuilder } from "../../utils/QueryBuilder";
 import { userSearchableFields } from "./user.constant";
@@ -15,8 +15,7 @@ const updateUser = async (
 ) => {
   // 1. Non-admin users can only update their own profile
   if (
-    decodedToken.role === Role.SENDER ||
-    decodedToken.role === Role.RECEIVER ||
+    isCustomerRole(decodedToken.role) ||
     decodedToken.role === Role.DELIVERY_PERSONNEL
   ) {
     if (userId !== decodedToken.userId) {
@@ -46,8 +45,7 @@ const updateUser = async (
   if (payload.role !== undefined) {
     // Only Admin & Super-Admin can change roles
     if (
-      decodedToken.role === Role.SENDER ||
-      decodedToken.role === Role.RECEIVER ||
+      isCustomerRole(decodedToken.role) ||
       decodedToken.role === Role.DELIVERY_PERSONNEL
     ) {
       throw new AppError(httpStatus.FORBIDDEN, "You are not authorized");
@@ -92,8 +90,7 @@ const updateUser = async (
     payload.isVerified !== undefined
   ) {
     if (
-      decodedToken.role === Role.SENDER ||
-      decodedToken.role === Role.RECEIVER ||
+      isCustomerRole(decodedToken.role) ||
       decodedToken.role === Role.DELIVERY_PERSONNEL
     ) {
       throw new AppError(httpStatus.FORBIDDEN, "You are not authorized");
@@ -103,7 +100,7 @@ const updateUser = async (
   const newUpdatedUser = await User.findByIdAndUpdate(userId, payload, {
     new: true,
     runValidators: true,
-  });
+  }).select("-password");
 
   return newUpdatedUser;
 };
@@ -171,7 +168,9 @@ const createAdmin = async (
     ...rest,
   });
 
-  return user;
+  const userObj = user.toObject();
+  delete userObj.password;
+  return userObj;
 };
 const createDeliveryPersonnel = async (payload: Partial<IUser>) => {
   const { email, password, ...rest } = payload;
@@ -193,7 +192,9 @@ const createDeliveryPersonnel = async (payload: Partial<IUser>) => {
     ...rest,
   });
 
-  return user;
+  const userObj = user.toObject();
+  delete userObj.password;
+  return userObj;
 };
 
 const blockStatusUser = async (
@@ -236,7 +237,53 @@ const blockStatusUser = async (
     user.isActive = IsActive.ACTIVE;
   }
   await user.save();
-  return user;
+  const userObj = user.toObject();
+  delete userObj.password;
+  return userObj;
+};
+
+const getSavedAddresses = async (userId: string) => {
+  const user = await User.findById(userId).select("savedAddresses defaultAddress");
+  if (!user) {
+    throw new AppError(httpStatus.NOT_FOUND, "User not found");
+  }
+  return user.savedAddresses || [];
+};
+
+const addSavedAddress = async (userId: string, payload: ISavedAddress) => {
+  const user = await User.findById(userId);
+  if (!user) {
+    throw new AppError(httpStatus.NOT_FOUND, "User not found");
+  }
+  const existing = user.savedAddresses || [];
+  if (payload.isDefault) {
+    existing.forEach((addr) => {
+      addr.isDefault = false;
+    });
+  }
+  existing.push(payload);
+  user.savedAddresses = existing;
+  if (payload.isDefault || !user.defaultAddress) {
+    user.defaultAddress = payload.address;
+  }
+  await user.save();
+  return user.savedAddresses;
+};
+
+const deleteSavedAddress = async (userId: string, addressId: string) => {
+  const user = await User.findById(userId);
+  if (!user) {
+    throw new AppError(httpStatus.NOT_FOUND, "User not found");
+  }
+  const beforeLen = user.savedAddresses?.length || 0;
+  user.savedAddresses = (user.savedAddresses || []).filter(
+    (addr) => addr._id?.toString() !== addressId
+  );
+  if (user.savedAddresses.length === beforeLen) {
+    throw new AppError(httpStatus.NOT_FOUND, "Saved address not found");
+  }
+  await user.save();
+  return user.savedAddresses;
 };
 
 export const UserServices = {
@@ -247,4 +294,7 @@ export const UserServices = {
   createAdmin,
   createDeliveryPersonnel,
   blockStatusUser,
+  getSavedAddresses,
+  addSavedAddress,
+  deleteSavedAddress,
 };

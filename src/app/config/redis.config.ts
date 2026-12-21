@@ -2,8 +2,8 @@ import { createClient } from "redis";
 import { envVars } from "./env";
 
 export const redisClient = createClient({
-  username: envVars.REDIS_USERNAME,
-  password: envVars.REDIS_PASSWORD,
+  ...(envVars.REDIS_USERNAME ? { username: envVars.REDIS_USERNAME } : {}),
+  ...(envVars.REDIS_PASSWORD ? { password: envVars.REDIS_PASSWORD } : {}),
   socket: {
     host: envVars.REDIS_HOST,
     port: Number(envVars.REDIS_PORT),

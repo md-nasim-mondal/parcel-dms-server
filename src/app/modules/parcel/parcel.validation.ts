@@ -3,45 +3,79 @@ import { ParcelStatus, ParcelType, ShippingType } from "./parcel.interface";
 import { Types } from "mongoose";
 
 // ----------------- Parcel Schema (Sender Only) -----------------
-export const createParcelZodSchema = z.object({
-  type: z.enum(Object.values(ParcelType) as [string]).optional(),
-  shippingType: z.enum(Object.values(ShippingType) as [string]).optional(),
+export const createParcelZodSchema = z
+  .object({
+    type: z.enum(Object.values(ParcelType) as [string]).optional(),
+    shippingType: z.enum(Object.values(ShippingType) as [string]).optional(),
 
-  weight: z
-    .number()
-    .min(0.1, { message: "Weight must be at least 0.1 kg" })
-    .max(10, { message: "Weight cannot exceed 10 kg" })
-    .refine((val) => typeof val === "number", {
-      message: "Weight must be a number",
-    }),
+    weight: z.coerce
+      .number()
+      .min(0.1, { message: "Weight must be at least 0.1 kg" })
+      .max(50, { message: "Weight cannot exceed 50 kg" }),
 
-  couponCode: z
-    .string()
-    .max(20, { message: "Coupon code cannot exceed 20 characters" })
-    .optional(),
+    dimensions: z
+      .object({
+        length: z.coerce.number().min(1).max(300),
+        width: z.coerce.number().min(1).max(300),
+        height: z.coerce.number().min(1).max(300),
+      })
+      .optional(),
 
-  receiverEmail: z
-    .string()
-    .min(5, { message: "Email must be at least 5 characters long." })
-    .max(100, { message: "Email cannot exceed 100 characters." })
-    .email({ message: "Invalid email address format." })
-    .refine((val) => typeof val === "string", {
-      message: "Email must be string",
-    }),
+    quantity: z.coerce.number().int().min(1).max(100).optional(),
+    handleWithCare: z.boolean().optional(),
+    pickupInstructions: z.string().max(300).optional(),
+    deliveryInstructions: z.string().max(300).optional(),
+    zone: z.string().max(100).optional(),
+    pickupSlotId: z
+      .string()
+      .refine((val) => Types.ObjectId.isValid(val), {
+        message: "Invalid pickup slot id",
+      })
+      .optional(),
 
-  pickupAddress: z
-    .string()
-    .max(100, { message: "Pickup address cannot exceed 100 characters" })
-    .optional(),
+    couponCode: z
+      .string()
+      .max(20, { message: "Coupon code cannot exceed 20 characters" })
+      .optional(),
 
-  deliveryAddress: z
-    .string()
-    .max(100, { message: "Delivery address cannot exceed 100 characters" })
-    .optional(),
-});
+    receiverEmail: z
+      .string()
+      .email({ message: "Invalid email address format." })
+      .max(100)
+      .optional()
+      .or(z.literal("")),
+
+    receiverName: z.string().min(2).max(100).optional(),
+    receiverPhone: z
+      .string()
+      .regex(/^(?:\+8801\d{9}|01\d{9})$/, {
+        message: "Phone must be +8801XXXXXXXXX or 01XXXXXXXXX",
+      })
+      .optional(),
+
+    pickupAddress: z
+      .string()
+      .max(300, { message: "Pickup address cannot exceed 300 characters" })
+      .optional(),
+
+    deliveryAddress: z
+      .string()
+      .max(300, { message: "Delivery address cannot exceed 300 characters" })
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      Boolean(data.receiverEmail) ||
+      (Boolean(data.receiverName) && Boolean(data.receiverPhone)),
+    {
+      message:
+        "Provide either receiver email or receiver name and phone number.",
+      path: ["receiverName"],
+    }
+  );
 
 // ----------------- Parcel Schema (Admin Create) -----------------
-export const createParcelByAdminZodSchema = createParcelZodSchema.extend({
+export const createParcelByAdminZodSchema = createParcelZodSchema.safeExtend({
   senderEmail: z
     .string()
     .min(5, { message: "Email must be at least 5 characters long." })

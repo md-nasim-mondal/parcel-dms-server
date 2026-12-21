@@ -2,7 +2,7 @@
 
 ## 🎯 Project Overview
 
-A **secure, modular, and role-based backend API** for a parcel delivery system (inspired by Pathao Courier or Sundarban) built with **Express.js**, **TypeScript**, and **Mongoose**. This system allows users to register as senders or receivers and perform parcel delivery operations such as **create parcel**, **track status**, and **cancel or receive parcels**.
+A **secure, modular, and role-based backend API** for the SwiftDrop Parcel Delivery Management System built with **Express.js**, **TypeScript**, **Mongoose**, and **Redis**. SwiftDrop uses a unified 4-role architecture (`CUSTOMER`, `DELIVERY_PERSONNEL`, `ADMIN`, `SUPER_ADMIN`) where every Customer can both send and receive parcels, manage a saved Address Book, and track shipments end-to-end.
 
 ---
 
@@ -12,15 +12,12 @@ Postman Collection: [Parcel Delivery Management System Postman Collection](https
 
 ## 🧱 Features
 
-- 🔐 Authentication: Email/password-based login using JWT.
-- 🔁 Role-based access (`SENDER`, `RECEIVER`, `ADMIN`, `SUPER_ADMIN`, `DELIVERY_PERSONNEL`)
-- 📦 Parcel lifecycle: Request, approve, picked, dispatch, deliver, block, cancel, flagged
-- 🔄 Status Tracking: Track status changes for each parcel.
-- 📲 OTP-based registration verification support
-- 🧱 Scalable Modular Architecture
-- 🎟️ Coupon support (only admin/super admin can create)
-- ⚠️ Global error and validation handling
-- 📧 Email notifications for OTP and password reset
+- 🔐 Authentication: Email/password-based login using JWT, Redis-backed sessions, and Google OAuth.
+- 🔁 Unified Role-Based Access (`CUSTOMER`, `DELIVERY_PERSONNEL`, `ADMIN`, `SUPER_ADMIN`) with backward-compatible legacy `SENDER`/`RECEIVER` migration support (`src/scripts/migrateRolesToCustomer.ts`).
+- 📦 End-to-End Parcel Lifecycle: Booking with server-side fee calculation & pickup slot capacity locking, hub/transit/OFD transitions, failed delivery & return-to-sender workflows.
+- 🔒 Verified Guest Parcel Claiming, HMAC-SHA256 Delivery OTP, and Proof of Delivery (Cloudinary/signature).
+- 💬 Parcel-scoped Courier–Customer Messaging & In-App Notifications.
+- 🛡️ Super Admin System Oversight & Audit Visibility (`/api/v1/stats/super-admin`).
 
 ## 🧩 Tech Stack
 
@@ -42,27 +39,9 @@ Postman Collection: [Parcel Delivery Management System Postman Collection](https
 
 ---
 
-### 👤 Some Credentials For Checking:
+### 👤 Local Account Provisioning
 
----
-
-```
-// ADMIN
-email: "bedonad434@ekuali.com",
-password: "12345@Mn"
-
-// SENDER
-email: "vilicab354@poesd.com",
-password: "12345@Mn"
-
-// RECEIVER
-email: "ciweto1555@ekuali.com",
-password: "12345@Mn",
-
-//Delivery Personnel ID
- 68ca9515cd3fcd1818b93892
-
-```
+Create local test accounts via `POST /api/v1/auth/register` (defaults to `customer`) or `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` environment variables. Do not store or share active credentials in documentation.
 
 ---
 

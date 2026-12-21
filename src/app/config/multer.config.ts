@@ -37,4 +37,50 @@ const storage = new CloudinaryStorage({
   },
 });
 
-export const multerUpload = multer({ storage: storage });
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+
+const ALLOWED_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
+
+export const multerUpload = multer({
+  storage: storage,
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5 MB max
+    files: 1,
+  },
+  fileFilter: (_req, file, cb) => {
+    const ext = file.originalname.split(".").pop()?.toLowerCase() || "";
+    if (
+      ALLOWED_MIME_TYPES.has(file.mimetype) &&
+      ALLOWED_EXTENSIONS.has(ext)
+    ) {
+      return cb(null, true);
+    }
+    return cb(
+      new Error("Invalid file type. Only JPEG, PNG, and WEBP images are allowed.")
+    );
+  },
+});
+
+export const podMemoryUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5 MB max
+    files: 1,
+  },
+  fileFilter: (_req, file, cb) => {
+    const ext = file.originalname.split(".").pop()?.toLowerCase() || "";
+    if (
+      ALLOWED_MIME_TYPES.has(file.mimetype) &&
+      ALLOWED_EXTENSIONS.has(ext)
+    ) {
+      return cb(null, true);
+    }
+    return cb(
+      new Error("Invalid file type. Only JPEG, PNG, and WEBP images are allowed.")
+    );
+  },
+});

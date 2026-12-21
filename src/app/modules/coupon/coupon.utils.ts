@@ -35,7 +35,7 @@ export async function validateCoupon(code: string) {
 }
 
 export async function applyCoupon(couponCode: string, fee: number) {
-  const { valid, coupon, message } = await validateCoupon(couponCode);
+  const { valid, message } = await validateCoupon(couponCode);
 
   if (!valid) {
     throw new AppError(
@@ -44,16 +44,28 @@ export async function applyCoupon(couponCode: string, fee: number) {
     );
   }
 
-  if (coupon?.discountType === DiscountType.PERCENTAGE) {
-    fee -= fee * (coupon.discountValue / 100);
-  } else if (coupon?.discountType === DiscountType.FIXED) {
-    fee -= coupon.discountValue;
+  const updatedCoupon = await Coupon.findOneAndUpdate(
+    {
+      code: couponCode,
+      isActive: true,
+      expiresAt: { $gt: new Date() },
+      $expr: { $lt: ["$usedCount", "$usageLimit"] },
+    },
+    { $inc: { usedCount: 1 } },
+    { new: true }
+  );
+
+  if (!updatedCoupon) {
+    throw new AppError(
+      StatusCodes.BAD_REQUEST,
+      "Coupon is invalid, expired, or has reached its usage limit"
+    );
   }
 
-  // Update coupon usage
-  if (coupon && typeof coupon.usedCount === "number") {
-    coupon.usedCount++;
-    await coupon.save();
+  if (updatedCoupon.discountType === DiscountType.PERCENTAGE) {
+    fee -= fee * (updatedCoupon.discountValue / 100);
+  } else if (updatedCoupon.discountType === DiscountType.FIXED) {
+    fee -= updatedCoupon.discountValue;
   }
 
   // Ensure fee does not go below a minimum threshold
@@ -62,5 +74,5 @@ export async function applyCoupon(couponCode: string, fee: number) {
     fee = MINIMUM_FEE;
   }
 
-  return fee;
+  return Math.round(fee);
 }

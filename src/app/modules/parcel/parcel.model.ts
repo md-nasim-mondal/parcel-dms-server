@@ -55,15 +55,42 @@ const parcelSchema = new Schema<IParcel>(
     weight: {
       type: Number,
       min: 0.1,
-      max: 10,
+      max: 50,
     },
     weightUnit: {
       type: String,
       default: "kg",
     },
+    dimensions: {
+      length: { type: Number, min: 1 },
+      width: { type: Number, min: 1 },
+      height: { type: Number, min: 1 },
+    },
+    quantity: {
+      type: Number,
+      min: 1,
+      max: 100,
+      default: 1,
+    },
+    handleWithCare: {
+      type: Boolean,
+      default: false,
+    },
+    pickupInstructions: {
+      type: String,
+      maxlength: 300,
+    },
+    deliveryInstructions: {
+      type: String,
+      maxlength: 300,
+    },
+    zone: {
+      type: String,
+      default: "Dhaka Metro",
+    },
     fee: {
       type: Number,
-      min: 110,
+      min: 50,
       default: 120,
       required: true,
     },
@@ -81,6 +108,7 @@ const parcelSchema = new Schema<IParcel>(
       enum: Object.values(ParcelStatus),
       default: ParcelStatus.REQUESTED,
       required: true,
+      index: true,
     },
     currentLocation: {
       type: String,
@@ -104,8 +132,14 @@ const parcelSchema = new Schema<IParcel>(
     receiver: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      required: false,
+      default: null,
       index: true,
+    },
+    receiverInfo: {
+      name: { type: String, trim: true },
+      phone: { type: String, trim: true },
+      email: { type: String, trim: true, lowercase: true },
     },
     pickupAddress: {
       type: String,
@@ -116,16 +150,70 @@ const parcelSchema = new Schema<IParcel>(
     deliveryAddress: {
       type: String,
       required: true,
-      min: 5,
+      minlength: 5,
       max: 500,
     },
-    statusLog: {
-      type: [statusLogSchema],
-      default: [],
+    pickupSlot: {
+      slotId: { type: Schema.Types.ObjectId, ref: "PickupSlot" },
+      date: { type: String },
+      window: { type: String },
+    },
+    pickupPersonnel: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+      index: true,
     },
     deliveryPersonnel: {
       type: [Schema.Types.ObjectId],
       ref: "User",
+      default: [],
+      index: true,
+    },
+    deliveryOtpHash: {
+      type: String,
+      select: false,
+      default: null,
+    },
+    deliveryOtpExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    deliveryOtpAttempts: {
+      type: Number,
+      default: 0,
+    },
+    deliveryOtpSentAt: {
+      type: Date,
+      default: null,
+    },
+    pod: {
+      method: { type: String, enum: ["otp", "pod", "otp_and_pod"] },
+      photoUrl: { type: String },
+      photoPublicId: { type: String },
+      signatureText: { type: String },
+      note: { type: String },
+      verifiedBy: { type: Schema.Types.ObjectId, ref: "User" },
+      verifiedAt: { type: Date },
+    },
+    failureReason: {
+      type: String,
+      default: null,
+    },
+    attemptCount: {
+      type: Number,
+      default: 0,
+    },
+    returnReason: {
+      type: String,
+      default: null,
+    },
+    returnedAt: {
+      type: Date,
+      default: null,
+    },
+    statusLog: {
+      type: [statusLogSchema],
       default: [],
     },
     deliveredAt: {

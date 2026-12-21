@@ -5,15 +5,20 @@ import path from "path";
 import ejs from "ejs";
 import AppError from "../errorHelpers/AppError";
 
-const transporter = nodemailer.createTransport({
-  host: envVars.EMAIL_SENDER.SMTP_HOST,
-  port: Number(envVars.EMAIL_SENDER.SMTP_PORT),
-  secure: true,
-  auth: {
-    user: envVars.EMAIL_SENDER.SMTP_USER,
-    pass: envVars.EMAIL_SENDER.SMTP_PASS,
-  },
-});
+const isMockTransport =
+  envVars.NODE_ENV === "test" || envVars.EMAIL_SENDER.SMTP_HOST === "mock";
+
+const transporter: nodemailer.Transporter = isMockTransport
+  ? nodemailer.createTransport({ jsonTransport: true })
+  : nodemailer.createTransport({
+      host: envVars.EMAIL_SENDER.SMTP_HOST,
+      port: Number(envVars.EMAIL_SENDER.SMTP_PORT),
+      secure: true,
+      auth: {
+        user: envVars.EMAIL_SENDER.SMTP_USER,
+        pass: envVars.EMAIL_SENDER.SMTP_PASS,
+      },
+    });
 
 interface SendEmailOptions {
   to: string;

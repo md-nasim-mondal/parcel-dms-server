@@ -3,20 +3,36 @@ import { Types } from "mongoose";
 export enum Role {
   SUPER_ADMIN = "super_admin",
   ADMIN = "admin",
-  SENDER = "sender",
-  RECEIVER = "receiver",
+  CUSTOMER = "customer",
   DELIVERY_PERSONNEL = "delivery_personnel",
+  /** @deprecated Legacy alias preserved for backward-compatible migration */
+  SENDER = "sender",
+  /** @deprecated Legacy alias preserved for backward-compatible migration */
+  RECEIVER = "receiver",
 }
 
-//auth providers
-/**
- * email, password
- * google authentication
- */
+export const CUSTOMER_EQUIVALENT_ROLES: Role[] = [
+  Role.CUSTOMER,
+  Role.SENDER,
+  Role.RECEIVER,
+];
+
+export const isCustomerRole = (role?: string): boolean =>
+  Boolean(role && CUSTOMER_EQUIVALENT_ROLES.includes(role as Role));
 
 export interface IAuthProvider {
-  provider: "google" | "credentials"; // "Google", "Credential"
+  provider: "google" | "credentials";
   providerId: string;
+}
+
+export interface ISavedAddress {
+  _id?: Types.ObjectId;
+  label: string;
+  address: string;
+  zone: string;
+  contactName?: string;
+  contactPhone?: string;
+  isDefault?: boolean;
 }
 
 export enum IsActive {
@@ -33,6 +49,8 @@ export interface IUser {
   phone?: string;
   picture?: string;
   defaultAddress?: string;
+  savedAddresses?: ISavedAddress[];
+  migratedFromRole?: string | null;
   isDeleted?: string;
   isActive?: IsActive;
   isVerified?: boolean;

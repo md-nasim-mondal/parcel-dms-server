@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import dotenv from "dotenv";
 
 dotenv.config();
@@ -5,12 +6,14 @@ dotenv.config();
 interface EnvConfig {
   PORT: string;
   DB_URL: string;
-  NODE_ENV: "development" | "production";
+  NODE_ENV: "development" | "production" | "test";
   BCRYPT_SALT_ROUND: string;
   JWT_ACCESS_SECRET: string;
   JWT_ACCESS_EXPIRES: string;
   JWT_REFRESH_SECRET: string;
   JWT_REFRESH_EXPIRES: string;
+  JWT_RESET_SECRET: string;
+  JWT_OTP_SECRET: string;
   SUPER_ADMIN_EMAIL: string;
   SUPER_ADMIN_PASSWORD: string;
   GOOGLE_CLIENT_SECRET: string;
@@ -18,6 +21,7 @@ interface EnvConfig {
   GOOGLE_CALLBACK_URL: string;
   EXPRESS_SESSION_SECRET: string;
   FRONTEND_URL: string;
+  CORS_ORIGINS: string[];
   SSL: {
     STORE_ID: string;
     STORE_PASS: string;
@@ -66,17 +70,6 @@ const loadEnvVariables = (): EnvConfig => {
     "GOOGLE_CALLBACK_URL",
     "EXPRESS_SESSION_SECRET",
     "FRONTEND_URL",
-    "SSL_STORE_ID",
-    "SSL_STORE_PASS",
-    "SSL_PAYMENT_API",
-    "SSL_VALIDATION_API",
-    "SSL_IPN_URL",
-    "SSL_SUCCESS_FRONTEND_URL",
-    "SSL_FAIL_FRONTEND_URL",
-    "SSL_CANCEL_FRONTEND_URL",
-    "SSL_SUCCESS_BACKEND_URL",
-    "SSL_FAIL_BACKEND_URL",
-    "SSL_CANCEL_BACKEND_URL",
     "CLOUDINARY_CLOUD_NAME",
     "CLOUDINARY_API_KEY",
     "CLOUDINARY_API_SECRET",
@@ -87,9 +80,17 @@ const loadEnvVariables = (): EnvConfig => {
     "SMTP_FORM",
     "REDIS_HOST",
     "REDIS_PORT",
-    "REDIS_USERNAME",
-    "REDIS_PASSWORD",
   ];
+
+  if (process.env.NODE_ENV === "production") {
+    for (const prodSecret of ["JWT_RESET_SECRET", "JWT_OTP_SECRET"]) {
+      if (!process.env[prodSecret]) {
+        throw new Error(
+          `Missing required production environment variable ${prodSecret}`
+        );
+      }
+    }
+  }
 
   requiredEnvVariables.forEach((key) => {
     if (!process.env[key]) {
@@ -100,12 +101,27 @@ const loadEnvVariables = (): EnvConfig => {
   return {
     PORT: process.env.PORT as string,
     DB_URL: process.env.DB_URL as string,
-    NODE_ENV: process.env.NODE_ENV as "development" | "production",
+    NODE_ENV: (process.env.NODE_ENV || "development") as
+      | "development"
+      | "production"
+      | "test",
     BCRYPT_SALT_ROUND: process.env.BCRYPT_SALT_ROUND as string,
     JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET as string,
     JWT_ACCESS_EXPIRES: process.env.JWT_ACCESS_EXPIRES as string,
     JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET as string,
     JWT_REFRESH_EXPIRES: process.env.JWT_REFRESH_EXPIRES as string,
+    JWT_RESET_SECRET:
+      process.env.JWT_RESET_SECRET ||
+      crypto
+        .createHmac("sha256", process.env.JWT_ACCESS_SECRET as string)
+        .update("swiftdrop-password-reset")
+        .digest("hex"),
+    JWT_OTP_SECRET:
+      process.env.JWT_OTP_SECRET ||
+      crypto
+        .createHmac("sha256", process.env.JWT_ACCESS_SECRET as string)
+        .update("swiftdrop-delivery-otp")
+        .digest("hex"),
     SUPER_ADMIN_EMAIL: process.env.SUPER_ADMIN_EMAIL as string,
     SUPER_ADMIN_PASSWORD: process.env.SUPER_ADMIN_PASSWORD as string,
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET as string,
@@ -113,19 +129,23 @@ const loadEnvVariables = (): EnvConfig => {
     GOOGLE_CALLBACK_URL: process.env.GOOGLE_CALLBACK_URL as string,
     EXPRESS_SESSION_SECRET: process.env.EXPRESS_SESSION_SECRET as string,
     FRONTEND_URL: process.env.FRONTEND_URL as string,
-    // ssl
+    CORS_ORIGINS: (process.env.CORS_ORIGINS || "")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+    // ssl (optional unless payment gateway is enabled)
     SSL: {
-      STORE_ID: process.env.SSL_STORE_ID as string,
-      STORE_PASS: process.env.SSL_STORE_PASS as string,
-      SSL_PAYMENT_API: process.env.SSL_PAYMENT_API as string,
-      SSL_VALIDATION_API: process.env.SSL_VALIDATION_API as string,
-      SSL_SUCCESS_FRONTEND_URL: process.env.SSL_SUCCESS_FRONTEND_URL as string,
-      SSL_IPN_URL: process.env.SSL_IPN_URL as string,
-      SSL_FAIL_FRONTEND_URL: process.env.SSL_FAIL_FRONTEND_URL as string,
-      SSL_CANCEL_FRONTEND_URL: process.env.SSL_CANCEL_FRONTEND_URL as string,
-      SSL_SUCCESS_BACKEND_URL: process.env.SSL_SUCCESS_BACKEND_URL as string,
-      SSL_FAIL_BACKEND_URL: process.env.SSL_FAIL_BACKEND_URL as string,
-      SSL_CANCEL_BACKEND_URL: process.env.SSL_CANCEL_BACKEND_URL as string,
+      STORE_ID: process.env.SSL_STORE_ID || "",
+      STORE_PASS: process.env.SSL_STORE_PASS || "",
+      SSL_PAYMENT_API: process.env.SSL_PAYMENT_API || "",
+      SSL_VALIDATION_API: process.env.SSL_VALIDATION_API || "",
+      SSL_SUCCESS_FRONTEND_URL: process.env.SSL_SUCCESS_FRONTEND_URL || "",
+      SSL_IPN_URL: process.env.SSL_IPN_URL || "",
+      SSL_FAIL_FRONTEND_URL: process.env.SSL_FAIL_FRONTEND_URL || "",
+      SSL_CANCEL_FRONTEND_URL: process.env.SSL_CANCEL_FRONTEND_URL || "",
+      SSL_SUCCESS_BACKEND_URL: process.env.SSL_SUCCESS_BACKEND_URL || "",
+      SSL_FAIL_BACKEND_URL: process.env.SSL_FAIL_BACKEND_URL || "",
+      SSL_CANCEL_BACKEND_URL: process.env.SSL_CANCEL_BACKEND_URL || "",
     },
     CLOUDINARY: {
       CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME as string,
@@ -141,8 +161,8 @@ const loadEnvVariables = (): EnvConfig => {
     },
     REDIS_HOST: process.env.REDIS_HOST as string,
     REDIS_PORT: process.env.REDIS_PORT as string,
-    REDIS_USERNAME: process.env.REDIS_USERNAME as string,
-    REDIS_PASSWORD: process.env.REDIS_PASSWORD as string,
+    REDIS_USERNAME: process.env.REDIS_USERNAME || "",
+    REDIS_PASSWORD: process.env.REDIS_PASSWORD || "",
   };
 };
 

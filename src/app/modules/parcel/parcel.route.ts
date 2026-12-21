@@ -12,59 +12,68 @@ import {
 
 const router = Router();
 
+// Estimate parcel fee (public/sender)
+router.post("/estimate-fee", ParcelController.estimateParcelFee);
+
 // --------------Parcel Sender Routes ---------------
-// create a parcel by sender
+// create a parcel by customer
 router.post(
   "/",
-  checkAuth(Role.SENDER),
+  checkAuth(Role.CUSTOMER),
   validateRequest(createParcelZodSchema),
   ParcelController.createParcel
 );
 
-// Cancel a parcel by sender
+router.patch(
+  "/reschedule/:id",
+  checkAuth(Role.CUSTOMER, Role.ADMIN, Role.SUPER_ADMIN),
+  ParcelController.reschedulePickup
+);
+
+// Cancel a parcel by customer
 router.post(
   "/cancel/:id",
-  checkAuth(Role.SENDER),
+  checkAuth(Role.CUSTOMER),
   ParcelController.cancelParcel
 );
 
-// Get all sender's parcels
-router.get("/me", checkAuth(Role.SENDER), ParcelController.getSenderParcels);
+// Get all outgoing parcels for customer
+router.get("/me", checkAuth(Role.CUSTOMER), ParcelController.getSenderParcels);
 
 // delete a parcel
 router.delete(
   "/delete/:id",
-  checkAuth(Role.SENDER),
+  checkAuth(Role.CUSTOMER),
   ParcelController.deleteParcel
 );
 
 // Get a specific parcel by ID
 router.get(
   "/status-log/:id",
-  checkAuth(Role.SENDER),
+  checkAuth(Role.CUSTOMER),
   ParcelController.getParcelWithHistory
 );
 
-// <----------------PARCEL RECEIVER ROUTES ---------------->
+// <----------------PARCEL RECEIVER ROUTES (Unified Customer) ---------------->
 
-// Get receiver's incoming parcels
+// Get customer's incoming parcels
 router.get(
   "/me/incoming",
-  checkAuth(Role.RECEIVER),
+  checkAuth(Role.CUSTOMER),
   ParcelController.getIncomingParcels
 );
 
 // Get delivery history
 router.get(
   "/me/history",
-  checkAuth(Role.RECEIVER),
+  checkAuth(Role.CUSTOMER),
   ParcelController.getDeliveryHistory
 );
 
 // Confirm delivery of a specific parcel by ID
 router.patch(
   "/confirm/:id",
-  checkAuth(Role.RECEIVER),
+  checkAuth(Role.CUSTOMER),
   ParcelController.confirmDelivery
 );
 
@@ -91,6 +100,18 @@ router.patch(
   checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
   validateRequest(updateStatusPersonnelSchema),
   ParcelController.updateParcelStatus
+);
+
+router.patch(
+  "/assign-pickup/:id",
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  ParcelController.assignPickupPersonnel
+);
+
+router.patch(
+  "/initiate-return/:id",
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  ParcelController.initiateReturnToSender
 );
 
 // Update a parcel's blocked status
