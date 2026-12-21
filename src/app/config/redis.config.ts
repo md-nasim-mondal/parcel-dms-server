@@ -7,7 +7,8 @@ export const redisClient = createClient({
   socket: {
     host: envVars.REDIS_HOST,
     port: Number(envVars.REDIS_PORT),
-    connectTimeout: 5000,
+    connectTimeout: 2500,
+    reconnectStrategy: false,
   },
 });
 
