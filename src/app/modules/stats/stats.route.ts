@@ -8,18 +8,18 @@ const router = express.Router();
 // system stats route for admin
 router.get(
   "/parcel",
-  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN, Role.BRANCH_MANAGER),
   StatsController.getParcelsStats
 );
 router.get(
   "/user",
-  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN, Role.BRANCH_MANAGER),
   StatsController.getUserStats
 );
 
 router.get(
   "/reports",
-  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN, Role.BRANCH_MANAGER),
   StatsController.getOperationsReports
 );
 

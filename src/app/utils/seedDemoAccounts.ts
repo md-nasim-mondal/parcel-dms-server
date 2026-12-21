@@ -1,5 +1,6 @@
 import bcryptjs from "bcryptjs";
 import { envVars } from "../config/env";
+import { Branch } from "../modules/branch/branch.model";
 import { PickupSlot } from "../modules/operations/pickupSlot.model";
 import { OperationsConfig } from "../modules/operations/operationsConfig.model";
 import { IsActive, Role } from "../modules/user/user.interface";
@@ -52,6 +53,14 @@ const DEMO_ACCOUNTS: DemoAccountSeed[] = [
     defaultAddress: "Agrabad Hub, Chattogram",
     branch: "Chattogram",
   },
+  {
+    name: "Demo Branch Manager (Dhaka)",
+    email: "manager.dhaka@swiftdrop.app",
+    role: Role.BRANCH_MANAGER,
+    phone: "01711000005",
+    defaultAddress: "Banani Hub, Dhaka",
+    branch: "Dhaka Metro",
+  },
 ];
 
 /**
@@ -93,6 +102,17 @@ export const seedDemoAccounts = async (): Promise<void> => {
     const existingConfig = await OperationsConfig.findOne({ key: "default" }).select("_id");
     if (!existingConfig) {
       await OperationsConfig.create({ key: "default" });
+    }
+
+    // Ensure default branches exist
+    const branchCount = await Branch.countDocuments();
+    if (branchCount === 0) {
+      await Branch.insertMany([
+        { name: "Dhaka Metro Hub", code: "DHK-M", zone: "Dhaka Metro", address: "Banani Road 11, Dhaka", phone: "01711000100", isActive: true },
+        { name: "Dhaka Suburbs Hub", code: "DHK-S", zone: "Dhaka Suburbs", address: "Savar Bazar, Dhaka", phone: "01711000101", isActive: true },
+        { name: "Chattogram Hub", code: "CTG-1", zone: "Chattogram", address: "Agrabad C/A, Chattogram", phone: "01711000102", isActive: true },
+        { name: "Sylhet Hub", code: "SYL-1", zone: "Sylhet", address: "Zindabazar, Sylhet", phone: "01711000103", isActive: true },
+      ]);
     }
 
     // Ensure at least one active pickup slot exists for today/tomorrow

@@ -3,6 +3,7 @@ import { Types } from "mongoose";
 export enum Role {
   SUPER_ADMIN = "super_admin",
   ADMIN = "admin",
+  BRANCH_MANAGER = "branch_manager",
   CUSTOMER = "customer",
   DELIVERY_PERSONNEL = "delivery_personnel",
   /** @deprecated Legacy alias preserved for backward-compatible migration */

@@ -82,7 +82,7 @@ router.patch(
 // Get all parcels
 router.get(
   "/",
-  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN, Role.BRANCH_MANAGER),
   ParcelController.getAllParcels
 );
 
@@ -97,20 +97,20 @@ router.post(
 // Update a parcel delivery status and assign delivery personnel if needed
 router.patch(
   "/delivery-status/:id",
-  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN, Role.BRANCH_MANAGER),
   validateRequest(updateStatusPersonnelSchema),
   ParcelController.updateParcelStatus
 );
 
 router.patch(
   "/assign-pickup/:id",
-  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN, Role.BRANCH_MANAGER),
   ParcelController.assignPickupPersonnel
 );
 
 router.patch(
   "/initiate-return/:id",
-  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN, Role.BRANCH_MANAGER),
   ParcelController.initiateReturnToSender
 );
 
@@ -125,7 +125,7 @@ router.patch(
 // Get a specific parcel by ID with full details
 router.get(
   "/details/:id",
-  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN, Role.BRANCH_MANAGER),
   ParcelController.getParcelById
 );
 

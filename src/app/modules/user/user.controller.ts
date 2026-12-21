@@ -62,8 +62,10 @@ const updateUser = catchAsync(
 const getAllUsers = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     const query = req.query;
+    const decodedToken = req.user as JwtPayload;
     const result = await UserServices.getAllUsers(
-      query as Record<string, string>
+      query as Record<string, string>,
+      decodedToken
     );
 
     // res.status(httpStatus.OK).json({
@@ -124,7 +126,8 @@ const createAdmin = catchAsync(
 
 const createDeliveryPersonnel = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
-    const user = await UserServices.createDeliveryPersonnel(req.body);
+    const decodedToken = req.user as JwtPayload;
+    const user = await UserServices.createDeliveryPersonnel(req.body, decodedToken);
 
     sendResponse(res, {
       success: true,

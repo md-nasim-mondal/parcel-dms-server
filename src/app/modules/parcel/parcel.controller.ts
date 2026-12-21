@@ -153,9 +153,11 @@ const getDeliveryHistory = catchAsync(
 const getAllParcels = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     const query = req.query;
+    const decodedToken = req.user as JwtPayload;
 
     const result = await ParcelService.getAllParcels(
-      query as Record<string, string>
+      query as Record<string, string>,
+      { userId: decodedToken.userId, role: decodedToken.role }
     );
 
     sendResponse(res, {

@@ -551,13 +551,23 @@ const getDeliveryHistory = async (
 
 // <-------------------- ADMIN SERVICES ----------------------->
 
-const getAllParcels = async (query: Record<string, string>) => {
+const getAllParcels = async (
+  query: Record<string, string>,
+  decodedToken?: { userId: string; role: string }
+) => {
+  const baseFilter: Record<string, unknown> = {};
+  if (decodedToken?.role === Role.BRANCH_MANAGER) {
+    const manager = await User.findById(decodedToken.userId).select("branch");
+    baseFilter.zone = manager?.branch || "Dhaka Metro";
+  }
+
   const parcelQuery = new QueryBuilder(
-    Parcel.find()
+    Parcel.find(baseFilter)
       .populate("sender", "name email phone _id")
       .populate("receiver", "name email phone _id")
       .populate("statusLog.updatedBy", "name role _id")
-      .populate("deliveryPersonnel", "name email phone _id"),
+      .populate("pickupPersonnel", "name email phone branch _id")
+      .populate("deliveryPersonnel", "name email phone branch _id"),
     query
   )
     .search(["trackingId", "name", "deliveryAddress", "pickupAddress"])
