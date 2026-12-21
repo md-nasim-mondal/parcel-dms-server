@@ -3,7 +3,13 @@ import { checkAuth } from "../../middlewares/checkAuth";
 import { validateRequest } from "../../middlewares/validateRequest";
 import { UserControllers } from "./user.controller";
 import { Role } from "./user.interface";
-import { createAdminZodSchema, createDeliveryPersonnelZodSchema, updateUserBlockedStatusSchema, updateUserZodSchema } from "./user.validation";
+import {
+  addSavedAddressZodSchema,
+  createAdminZodSchema,
+  createDeliveryPersonnelZodSchema,
+  updateUserBlockedStatusSchema,
+  updateUserZodSchema,
+} from "./user.validation";
 
 const router = Router();
 
@@ -13,6 +19,22 @@ router.get(
   UserControllers.getAllUsers
 );
 router.get("/me", checkAuth(...Object.values(Role)), UserControllers.getMe);
+router.get(
+  "/me/addresses",
+  checkAuth(Role.CUSTOMER),
+  UserControllers.getSavedAddresses
+);
+router.post(
+  "/me/addresses",
+  checkAuth(Role.CUSTOMER),
+  validateRequest(addSavedAddressZodSchema),
+  UserControllers.addSavedAddress
+);
+router.delete(
+  "/me/addresses/:addressId",
+  checkAuth(Role.CUSTOMER),
+  UserControllers.deleteSavedAddress
+);
 
 router.post(
   "/create-admin",

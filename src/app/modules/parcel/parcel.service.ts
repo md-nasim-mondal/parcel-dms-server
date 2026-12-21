@@ -12,7 +12,7 @@ import {
   type ICreateParcel,
   type IParcel,
 } from "./parcel.interface";
-import { IsActive, Role } from "../user/user.interface";
+import { IsActive, Role, isCustomerRole } from "../user/user.interface";
 import {
   calculateParcelFee,
   expectedDeliveryDate,
@@ -24,6 +24,9 @@ import { Types } from "mongoose";
 import type { Document } from "mongoose";
 import { QueryBuilder } from "../../utils/QueryBuilder";
 import { applyCoupon, validateCoupon } from "../coupon/coupon.utils";
+import { createNotification } from "../notification/notification.service";
+import { PickupSlot } from "../operations/pickupSlot.model";
+import { calculateParcelFeeBreakdown } from "./parcel.utils";
 
 const addStatusLog = (
   parcel: Document<unknown, object, IParcel> & IParcel,
@@ -49,8 +52,22 @@ const addStatusLog = (
 const createParcel = async (payload: ICreateParcel, senderId: string) => {
   const trackingId = generateTrackingId();
 
-  const { weight, receiverEmail, pickupAddress, deliveryAddress, ...rest } =
-    payload;
+  const {
+    weight,
+    receiverEmail,
+    receiverName,
+    receiverPhone,
+    pickupAddress,
+    deliveryAddress,
+    pickupSlotId,
+    dimensions,
+    quantity,
+    handleWithCare,
+    pickupInstructions,
+    deliveryInstructions,
+    zone,
+    ...rest
+  } = payload;
 
   //Parcel Sender validation
   const sender = await User.findById(senderId);
@@ -70,50 +87,80 @@ const createParcel = async (payload: ICreateParcel, senderId: string) => {
     );
   }
 
-  // Receiver validation
-  const receiver = await User.findOne({ email: receiverEmail });
-  if (!receiver) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Receiver account is not found");
-  }
+  // Receiver resolution: supports both registered receiver accounts AND guest/unregistered receivers
+  const receiver = receiverEmail
+    ? await User.findOne({ email: receiverEmail })
+    : null;
 
-  if (receiver.role !== Role.RECEIVER) {
+  if (receiver) {
+    if (!isCustomerRole(receiver.role)) {
+      throw new AppError(
+        httpStatus.BAD_REQUEST,
+        "Provided user is not a customer"
+      );
+    }
+    if (!receiver.isVerified) {
+      throw new AppError(
+        httpStatus.BAD_REQUEST,
+        "Receiver is not verified, you cannot send parcel to this receiver"
+      );
+    }
+    if (
+      receiver.isActive === IsActive.BLOCKED ||
+      receiver.isActive === IsActive.INACTIVE
+    ) {
+      throw new AppError(
+        httpStatus.BAD_REQUEST,
+        `Receiver is ${receiver.isActive}. You cannot send parcel to this receiver`
+      );
+    }
+    if (receiver.isDeleted) {
+      throw new AppError(
+        httpStatus.BAD_REQUEST,
+        `Receiver is deleted. You cannot send parcel to this receiver`
+      );
+    }
+  } else if (!receiverName || !receiverPhone) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
-      "Provided user is not a receiver"
+      "Receiver account not found; please provide receiver name and phone number."
     );
   }
 
-  if (!receiver.isVerified) {
-    throw new AppError(
-      httpStatus.BAD_REQUEST,
-      "Receiver is not verified, you cannot send parcel to this receiver"
-    );
-  }
-
-  if (
-    receiver.isActive === IsActive.BLOCKED ||
-    receiver.isActive === IsActive.INACTIVE
-  ) {
-    throw new AppError(
-      httpStatus.BAD_REQUEST,
-      `Receiver is ${receiver.isActive}. You cannot send parcel to this receiver`
-    );
-  }
-  if (receiver.isDeleted) {
-    throw new AppError(
-      httpStatus.BAD_REQUEST,
-      `Receiver is deleted. You cannot send parcel to this receiver`
-    );
-  }
-
-  const receiverAddress = deliveryAddress || receiver.defaultAddress;
+  const receiverAddress = deliveryAddress || receiver?.defaultAddress;
 
   if (!receiverAddress) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
-      "Delivery address is required or request receiver to add a default address in their profile."
+      "Delivery address is required."
     );
   }
+
+  // Atomic pickup slot reservation if selected
+  let bookedSlot: { slotId?: Types.ObjectId; date?: string; window?: string } | undefined;
+  if (pickupSlotId) {
+    const slot = await PickupSlot.findOneAndUpdate(
+      {
+        _id: pickupSlotId,
+        isActive: true,
+        $expr: { $lt: ["$bookedCount", "$capacity"] },
+      },
+      { $inc: { bookedCount: 1 } },
+      { new: true }
+    );
+    if (!slot) {
+      throw new AppError(
+        httpStatus.CONFLICT,
+        "Selected pickup slot is full or unavailable"
+      );
+    }
+    bookedSlot = {
+      slotId: slot._id,
+      date: slot.date,
+      window: slot.window,
+    };
+  }
+
   const parcelType = rest.type || ParcelType.PACKAGE;
   const shippingType = rest.shippingType || ShippingType.STANDARD;
 
@@ -123,43 +170,78 @@ const createParcel = async (payload: ICreateParcel, senderId: string) => {
   const calcParcelFeeWithoutDiscount = calculateParcelFee(
     weight,
     parcelType,
-    shippingType
+    shippingType,
+    { dimensions, quantity, handleWithCare, zone }
   );
-
-  const finalFee = rest.couponCode
-    ? await applyCoupon(rest.couponCode, calcParcelFeeWithoutDiscount)
-    : calcParcelFeeWithoutDiscount;
 
   const estimatedDeliveryDate = expectedDeliveryDate(shippingType);
 
-  const parcel = await Parcel.create({
-    trackingId,
-    type: parcelType,
-    shippingType,
-    weight,
-    sender: senderId,
-    receiver: receiver._id,
-    fee: finalFee,
-    currentStatus: ParcelStatus.REQUESTED,
-    statusLog: [
-      {
-        status: ParcelStatus.REQUESTED,
-        location: senderAddress,
-        note: "Parcel request created by sender",
-        timestamp: new Date(),
-        updatedBy: new Types.ObjectId(senderId),
+  let parcel;
+  try {
+    const finalFee = rest.couponCode
+      ? await applyCoupon(rest.couponCode, calcParcelFeeWithoutDiscount)
+      : calcParcelFeeWithoutDiscount;
+
+    parcel = await Parcel.create({
+      trackingId,
+      type: parcelType,
+      shippingType,
+      weight,
+      dimensions,
+      quantity: quantity || 1,
+      handleWithCare: Boolean(handleWithCare),
+      pickupInstructions,
+      deliveryInstructions,
+      zone: zone || "Dhaka Metro",
+      sender: senderId,
+      receiver: receiver ? receiver._id : null,
+      receiverInfo: {
+        name: receiverName || receiver?.name || "Receiver",
+        phone: receiverPhone || receiver?.phone || "",
+        email: receiverEmail || receiver?.email || undefined,
       },
-    ],
-    pickupAddress: senderAddress,
-    deliveryAddress: receiverAddress,
-    estimatedDelivery: estimatedDeliveryDate,
-    couponCode: rest.couponCode,
-    ...rest,
+      pickupSlot: bookedSlot,
+      fee: finalFee,
+      currentStatus: ParcelStatus.REQUESTED,
+      statusLog: [
+        {
+          status: ParcelStatus.REQUESTED,
+          location: senderAddress,
+          note: bookedSlot
+            ? `Pickup requested for ${bookedSlot.date} (${bookedSlot.window})`
+            : "Parcel request created by sender",
+          updatedBy: new Types.ObjectId(senderId),
+        },
+      ],
+      pickupAddress: senderAddress,
+      deliveryAddress: receiverAddress,
+      estimatedDelivery: estimatedDeliveryDate,
+      couponCode: rest.couponCode,
+    });
+  } catch (err) {
+    if (bookedSlot?.slotId) {
+      await PickupSlot.updateOne(
+        { _id: bookedSlot.slotId, bookedCount: { $gt: 0 } },
+        { $inc: { bookedCount: -1 } }
+      );
+    }
+    throw err;
+  }
+
+  await createNotification({
+    userId: senderId,
+    parcelId: parcel._id,
+    type: "pickup_created",
+    title: `Pickup Request Created (${parcel.trackingId})`,
+    message: bookedSlot
+      ? `Scheduled for ${bookedSlot.date} (${bookedSlot.window}).`
+      : "Your parcel request has been submitted.",
+    eventKey: `created:${parcel._id}`,
   });
 
   // Fetch the created parcel with excluded fields for privacy
   const cleanParcel = await Parcel.findById(parcel._id)
-    .select("-receiver -statusLog._id -deliveryPersonnel -isBlocked")
+    .select("-statusLog._id -deliveryPersonnel -isBlocked -deliveryOtpHash")
     .populate("sender", "name email phone _id")
     .populate("receiver", "name email phone -_id")
     .populate("statusLog.updatedBy", "name role -_id");
@@ -213,6 +295,9 @@ const cancelParcel = async (senderId: string, id: string, note?: string) => {
   parcel.estimatedDelivery = null;
   parcel.deliveredAt = null;
   parcel.cancelledAt = new Date();
+  parcel.deliveryOtpHash = null;
+  parcel.deliveryOtpExpiresAt = null;
+  parcel.deliveryOtpAttempts = 0;
 
   addStatusLog(
     parcel,
@@ -223,6 +308,13 @@ const cancelParcel = async (senderId: string, id: string, note?: string) => {
   );
 
   await parcel.save();
+
+  if (parcel.pickupSlot?.slotId) {
+    await PickupSlot.updateOne(
+      { _id: parcel.pickupSlot.slotId, bookedCount: { $gt: 0 } },
+      { $inc: { bookedCount: -1 } }
+    );
+  }
 
   // Fetch the created parcel with excluded fields
   const cleanParcel = await Parcel.findById(parcel._id)
@@ -300,7 +392,7 @@ const getParcelWithTrackingHistory = async (
   // Authorization check
   const isOwner =
     parcel.sender._id.toString() === userId ||
-    parcel.receiver._id.toString() === userId;
+    parcel.receiver?._id?.toString() === userId;
 
   if (!isOwner) {
     throw new AppError(
@@ -368,7 +460,7 @@ const confirmDelivery = async (parcelId: string, receiverId: string) => {
     throw new AppError(httpStatus.NOT_FOUND, "Parcel not found");
   }
 
-  if (parcel.receiver.toString() !== receiverId) {
+  if (parcel.receiver?.toString() !== receiverId) {
     throw new AppError(
       httpStatus.FORBIDDEN,
       "You are not authorized to confirm this parcel"
@@ -382,20 +474,37 @@ const confirmDelivery = async (parcelId: string, receiverId: string) => {
     );
   }
 
-  // Update parcel status
-  parcel.currentStatus = ParcelStatus.DELIVERED;
-  parcel.deliveredAt = new Date();
-  parcel.cancelledAt = null;
-
-  addStatusLog(
-    parcel,
-    ParcelStatus.DELIVERED,
-    new Types.ObjectId(receiverId),
-    parcel?.deliveryAddress as string,
-    "Parcel status updated to delivered by receiver"
+  // Atomic transition from IN_TRANSIT to DELIVERED
+  const updatedParcel = await Parcel.findOneAndUpdate(
+    {
+      _id: parcelId,
+      receiver: receiverId,
+      currentStatus: ParcelStatus.IN_TRANSIT,
+    },
+    {
+      $set: {
+        currentStatus: ParcelStatus.DELIVERED,
+        deliveredAt: new Date(),
+        cancelledAt: null,
+      },
+      $push: {
+        statusLog: {
+          status: ParcelStatus.DELIVERED,
+          location: parcel?.deliveryAddress || "",
+          note: "Parcel status updated to delivered by receiver",
+          updatedBy: new Types.ObjectId(receiverId),
+        },
+      },
+    },
+    { new: true }
   );
 
-  await parcel.save();
+  if (!updatedParcel) {
+    throw new AppError(
+      httpStatus.CONFLICT,
+      "Parcel status changed concurrently; delivery could not be confirmed"
+    );
+  }
 
   // Fetch the updated parcel with excluded fields for receiver
   const cleanParcel = await Parcel.findById(parcel._id)
@@ -611,7 +720,7 @@ const updateParcelStatus = async (
 
     if (
       Array.isArray(parcel.deliveryPersonnel) &&
-      !parcel.deliveryPersonnel.includes(deliveryPersonnelId)
+      !parcel.deliveryPersonnel.some((id) => id.equals(deliveryPersonnelId))
     ) {
       parcel.deliveryPersonnel.push(deliveryPersonnelId);
     }
@@ -692,8 +801,8 @@ const createParcelByAdmin = async (payload: ICreateParcel, adminId: string) => {
     );
   }
 
-  if (sender.role !== Role.SENDER) {
-    throw new AppError(httpStatus.BAD_REQUEST, "User is not a sender");
+  if (!isCustomerRole(sender.role)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "User is not a customer");
   }
 
   if (!sender.isVerified) {
@@ -725,10 +834,10 @@ const createParcelByAdmin = async (payload: ICreateParcel, adminId: string) => {
     throw new AppError(httpStatus.BAD_REQUEST, "Receiver account is not found");
   }
 
-  if (receiver.role !== Role.RECEIVER) {
+  if (!isCustomerRole(receiver.role)) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
-      "Provided user is not a receiver"
+      "Provided user is not a customer"
     );
   }
 
@@ -825,12 +934,33 @@ const getParcelById = async (parcelId: string) => {
 
 // <------------------- PARCEL PUBLIC SERVICES ------------------->
 
+const maskPublicAddress = (address?: string | null): string => {
+  if (!address) return "Not specified";
+  const parts = address
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return parts.slice(-2).join(", ");
+  }
+  return "Area verified";
+};
+
+const sanitizePublicNote = (status: string, note?: string): string => {
+  if (!note) return `Status: ${status.replace(/_/g, " ")}`;
+  if (/pickup assigned to /i.test(note)) {
+    return "Pickup courier assigned";
+  }
+  if (/courier declined task/i.test(note)) {
+    return "Pickup reassignment pending";
+  }
+  return note;
+};
+
 const getParcelByTrackingId = async (trackingId: string) => {
-  const parcel = await Parcel.findOne({ trackingId })
-    .select(
-      "trackingId currentStatus estimatedDelivery statusLog.status statusLog.location statusLog.note statusLog.updatedBy statusLog.updatedAt pickupAddress deliveryAddress deliveredAt"
-    )
-    .populate("statusLog.updatedBy", "name role -_id");
+  const parcel = await Parcel.findOne({ trackingId }).select(
+    "trackingId currentStatus estimatedDelivery statusLog.status statusLog.location statusLog.note statusLog.updatedAt pickupAddress deliveryAddress deliveredAt createdAt"
+  );
 
   if (!parcel) {
     throw new AppError(
@@ -839,22 +969,291 @@ const getParcelByTrackingId = async (trackingId: string) => {
     );
   }
 
-  // Return limited public information
+  // Return privacy-safe public information (no full street addresses or internal staff names)
+  const sanitizedStatusLog = (parcel.statusLog || []).map((entry) => ({
+    status: entry.status,
+    location: maskPublicAddress(entry.location),
+    note: sanitizePublicNote(entry.status, entry.note),
+    updatedAt: entry.updatedAt,
+  }));
+
   return {
     trackingId: parcel.trackingId,
     currentStatus: parcel.currentStatus,
     estimatedDelivery: parcel.estimatedDelivery,
     deliveredAt: parcel.deliveredAt,
-    statusLog: parcel.statusLog,
-    pickupAddress: parcel.pickupAddress,
-    deliveryAddress: parcel.deliveryAddress,
+    statusLog: sanitizedStatusLog,
+    pickupAddress: maskPublicAddress(parcel.pickupAddress),
+    deliveryAddress: maskPublicAddress(parcel.deliveryAddress),
     createdAt: parcel.createdAt,
   };
+};
+
+const estimateParcelFee = async (payload: {
+  weight: number;
+  type?: string;
+  shippingType?: string;
+  dimensions?: { length: number; width: number; height: number };
+  quantity?: number;
+  handleWithCare?: boolean;
+  zone?: string;
+  couponCode?: string;
+}) => {
+  const breakdown = calculateParcelFeeBreakdown(
+    Number(payload.weight) || 0.5,
+    payload.type,
+    payload.shippingType,
+    {
+      dimensions: payload.dimensions,
+      quantity: payload.quantity,
+      handleWithCare: payload.handleWithCare,
+      zone: payload.zone,
+    }
+  );
+
+  let discount = 0;
+  let couponValid = false;
+  let couponMessage = "";
+
+  if (payload.couponCode) {
+    const check = await validateCoupon(payload.couponCode);
+    couponValid = check.valid;
+    couponMessage = check.message || "";
+    if (check.valid && check.coupon) {
+      if (check.coupon.discountType === "percentage") {
+        discount = Math.round(
+          breakdown.subtotal * (check.coupon.discountValue / 100)
+        );
+      } else {
+        discount = check.coupon.discountValue;
+      }
+    }
+  }
+
+  const totalFee = Math.max(50, breakdown.subtotal - discount);
+  return {
+    ...breakdown,
+    discount,
+    totalFee,
+    couponValid,
+    couponMessage,
+  };
+};
+
+const reschedulePickup = async (
+  parcelId: string,
+  userId: string,
+  userRole: Role,
+  pickupSlotId: string
+) => {
+  const parcel = await Parcel.findById(parcelId);
+  if (!parcel) {
+    throw new AppError(httpStatus.NOT_FOUND, "Parcel not found");
+  }
+
+  const isAdmin = userRole === Role.ADMIN || userRole === Role.SUPER_ADMIN;
+  if (!isAdmin && parcel.sender.toString() !== userId) {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "You are not authorized to reschedule this pickup"
+    );
+  }
+
+  const reschedulableStatuses = [
+    ParcelStatus.REQUESTED,
+    ParcelStatus.APPROVED,
+    ParcelStatus.PICKUP_ASSIGNED,
+    ParcelStatus.DELIVERY_FAILED,
+    ParcelStatus.RESCHEDULED,
+  ];
+  if (!reschedulableStatuses.includes(parcel.currentStatus)) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      `Cannot reschedule parcel in ${parcel.currentStatus} status`
+    );
+  }
+
+  if (parcel.pickupSlot?.slotId?.toString() === pickupSlotId) {
+    return parcel;
+  }
+
+  const newSlot = await PickupSlot.findOneAndUpdate(
+    {
+      _id: pickupSlotId,
+      isActive: true,
+      $expr: { $lt: ["$bookedCount", "$capacity"] },
+    },
+    { $inc: { bookedCount: 1 } },
+    { new: true }
+  );
+
+  if (!newSlot) {
+    throw new AppError(
+      httpStatus.CONFLICT,
+      "Selected pickup slot is full or unavailable"
+    );
+  }
+
+  if (parcel.pickupSlot?.slotId) {
+    await PickupSlot.updateOne(
+      { _id: parcel.pickupSlot.slotId, bookedCount: { $gt: 0 } },
+      { $inc: { bookedCount: -1 } }
+    );
+  }
+
+  parcel.pickupSlot = {
+    slotId: newSlot._id,
+    date: newSlot.date,
+    window: newSlot.window,
+  };
+  parcel.currentStatus = ParcelStatus.RESCHEDULED;
+  addStatusLog(
+    parcel,
+    ParcelStatus.RESCHEDULED,
+    new Types.ObjectId(userId),
+    parcel.pickupAddress || "",
+    `Rescheduled to ${newSlot.date} (${newSlot.window})`
+  );
+  await parcel.save();
+  return parcel;
+};
+
+const assignPickupPersonnel = async (
+  parcelId: string,
+  adminId: string,
+  courierId: string
+) => {
+  const courier = await User.findById(courierId);
+  if (!courier || courier.role !== Role.DELIVERY_PERSONNEL) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid delivery personnel");
+  }
+  if (courier.isActive !== IsActive.ACTIVE || !courier.isVerified) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "Delivery personnel must be active and verified"
+    );
+  }
+
+  const updated = await Parcel.findOneAndUpdate(
+    {
+      _id: parcelId,
+      currentStatus: {
+        $in: [
+          ParcelStatus.REQUESTED,
+          ParcelStatus.APPROVED,
+          ParcelStatus.RESCHEDULED,
+          ParcelStatus.PICKUP_ASSIGNED,
+        ],
+      },
+    },
+    {
+      $set: {
+        pickupPersonnel: new Types.ObjectId(courierId),
+        currentStatus: ParcelStatus.PICKUP_ASSIGNED,
+      },
+      $push: {
+        statusLog: {
+          status: ParcelStatus.PICKUP_ASSIGNED,
+          location: "",
+          note: `Pickup assigned to ${courier.name}`,
+          updatedBy: new Types.ObjectId(adminId),
+        },
+      },
+    },
+    { new: true }
+  ).populate("pickupPersonnel", "name email phone");
+
+  if (!updated) {
+    throw new AppError(
+      httpStatus.CONFLICT,
+      "Parcel cannot be assigned for pickup in its current status"
+    );
+  }
+
+  await createNotification({
+    userId: courierId,
+    parcelId: updated._id,
+    type: "pickup_assigned",
+    title: `New Pickup Task (${updated.trackingId})`,
+    message: `Pickup scheduled at ${updated.pickupAddress}`,
+    eventKey: `pickup_assign:${updated._id}:${courierId}`,
+  });
+
+  await createNotification({
+    userId: updated.sender,
+    parcelId: updated._id,
+    type: "pickup_assigned",
+    title: `Pickup Courier Assigned (${updated.trackingId})`,
+    message: `${courier.name} has been assigned to collect your parcel.`,
+    eventKey: `pickup_assign_sender:${updated._id}:${courierId}`,
+  });
+
+  return updated;
+};
+
+const initiateReturnToSender = async (
+  parcelId: string,
+  adminId: string,
+  payload: { reason: string; courierId?: string; markReturned?: boolean }
+) => {
+  const parcel = await Parcel.findById(parcelId);
+  if (!parcel) {
+    throw new AppError(httpStatus.NOT_FOUND, "Parcel not found");
+  }
+
+  const targetStatus = payload.markReturned
+    ? ParcelStatus.RETURNED
+    : ParcelStatus.RETURN_REQUESTED;
+
+  if (!isValidStatusTransition(parcel.currentStatus, targetStatus)) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      `Cannot transition from ${parcel.currentStatus} to ${targetStatus}`
+    );
+  }
+
+  parcel.currentStatus = targetStatus;
+  parcel.returnReason = payload.reason;
+  if (payload.markReturned) {
+    parcel.returnedAt = new Date();
+  }
+  if (payload.courierId) {
+    const courierObjId = new Types.ObjectId(payload.courierId);
+    if (!parcel.deliveryPersonnel?.some((id) => id.equals(courierObjId))) {
+      parcel.deliveryPersonnel = [...(parcel.deliveryPersonnel || []), courierObjId];
+    }
+  }
+
+  addStatusLog(
+    parcel,
+    targetStatus,
+    new Types.ObjectId(adminId),
+    parcel.currentLocation || "",
+    payload.markReturned
+      ? `Returned to sender: ${payload.reason}`
+      : `Return initiated: ${payload.reason}`
+  );
+  await parcel.save();
+
+  await createNotification({
+    userId: parcel.sender,
+    parcelId: parcel._id,
+    type: targetStatus,
+    title: payload.markReturned
+      ? `Parcel Returned (${parcel.trackingId})`
+      : `Return Initiated (${parcel.trackingId})`,
+    message: `Reason: ${payload.reason}`,
+    eventKey: `return:${parcel._id}:${targetStatus}`,
+  });
+
+  return parcel;
 };
 
 export const ParcelService = {
   // Parcel Sender Services
   createParcel,
+  estimateParcelFee,
+  reschedulePickup,
   cancelParcel,
   deleteParcel,
   getSenderParcels,
@@ -867,6 +1266,8 @@ export const ParcelService = {
   // Admin Services
   getAllParcels,
   updateParcelStatus,
+  assignPickupPersonnel,
+  initiateReturnToSender,
   blockStatusParcel,
   createParcelByAdmin,
   getParcelById,

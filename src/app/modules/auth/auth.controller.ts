@@ -8,7 +8,8 @@ import { envVars } from "../../config/env";
 import AppError from "../../errorHelpers/AppError";
 import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/sendResponse";
-import { setAuthCookie } from "../../utils/setCookie";
+import { getAuthCookieOptions, setAuthCookie } from "../../utils/setCookie";
+import { verifyToken } from "../../utils/jwt";
 import { createUserTokens } from "../../utils/userTokens";
 import { AuthServices } from "./auth.service";
 
@@ -112,16 +113,9 @@ const getNewAccessToken = catchAsync(
 );
 const logout = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
-    res.clearCookie("accessToken", {
-      httpOnly: true,
-      secure: true,
-      sameSite: "none",
-    });
-    res.clearCookie("refreshToken", {
-      httpOnly: true,
-      secure: true,
-      sameSite: "none",
-    });
+    const cookieOptions = getAuthCookieOptions();
+    res.clearCookie("accessToken", cookieOptions);
+    res.clearCookie("refreshToken", cookieOptions);
 
     sendResponse(res, {
       success: true,
@@ -153,9 +147,29 @@ const changePassword = catchAsync(
 );
 const resetPassword = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
-    const decodedToken = req.user;
+    const authHeader = req?.headers?.authorization;
+    const bearerToken = authHeader?.startsWith("Bearer ")
+      ? authHeader.slice(7)
+      : authHeader;
+    const resetToken =
+      (req.body?.resetToken as string | undefined) ||
+      bearerToken ||
+      (req?.cookies?.accessToken as string | undefined);
 
-    await AuthServices.resetPassword(req.body, decodedToken as JwtPayload);
+    if (!resetToken) {
+      throw new AppError(httpStatus.UNAUTHORIZED, "Reset token is required");
+    }
+
+    const decodedToken = verifyToken(
+      resetToken,
+      envVars.JWT_RESET_SECRET
+    ) as JwtPayload;
+
+    if (decodedToken.purpose !== "password-reset") {
+      throw new AppError(httpStatus.FORBIDDEN, "Invalid reset token purpose");
+    }
+
+    await AuthServices.resetPassword(req.body, decodedToken);
 
     sendResponse(res, {
       success: true,
@@ -198,7 +212,9 @@ const googleCallbackController = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     let redirectTo = req.query.state ? (req.query.state as string) : "";
 
-    if (redirectTo.startsWith("/")) {
+    if (!redirectTo.startsWith("/") || redirectTo.startsWith("//")) {
+      redirectTo = "";
+    } else {
       redirectTo = redirectTo.slice(1);
     }
 

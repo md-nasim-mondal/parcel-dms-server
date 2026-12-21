@@ -5,13 +5,17 @@ import AppError from "../errorHelpers/AppError";
 import { verifyToken } from "../utils/jwt";
 import { User } from "../modules/user/user.model";
 import httpStatus from "http-status-codes";
-import { IsActive } from "../modules/user/user.interface";
+import { IsActive, isCustomerRole, Role } from "../modules/user/user.interface";
 
 export const checkAuth =
   (...authRoles: string[]) =>
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const accessToken = req?.headers?.authorization || req?.cookies?.accessToken || req?.body?.resetToken;
+      const authHeader = req?.headers?.authorization;
+      const bearerToken = authHeader?.startsWith("Bearer ")
+        ? authHeader.slice(7)
+        : authHeader;
+      const accessToken = bearerToken || req?.cookies?.accessToken;
 
       if (!accessToken) {
         throw new AppError(403, "No Token Received");
@@ -21,6 +25,10 @@ export const checkAuth =
         accessToken,
         envVars.JWT_ACCESS_SECRET
       ) as JwtPayload;
+
+      if (verifiedToken.purpose && verifiedToken.purpose !== "access") {
+        throw new AppError(403, "Invalid token purpose");
+      }
 
       const userIsExist = await User.findOne({ email: verifiedToken.email });
 
@@ -44,10 +52,18 @@ export const checkAuth =
         throw new AppError(httpStatus.BAD_REQUEST, "User is not verified!!");
       }
 
-      if (!authRoles.includes(verifiedToken.role)) {
+      const hasRoleAccess =
+        authRoles.includes(userIsExist.role) ||
+        (authRoles.includes(Role.CUSTOMER) && isCustomerRole(userIsExist.role));
+
+      if (!hasRoleAccess) {
         throw new AppError(403, "You are not permitted to view this route!!!");
       }
-      req.user = verifiedToken;
+      req.user = {
+        ...verifiedToken,
+        userId: userIsExist._id.toString(),
+        role: userIsExist.role,
+      };
       next();
     } catch (error) {
       console.log("jwt error", error);

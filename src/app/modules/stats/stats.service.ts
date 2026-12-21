@@ -2,15 +2,20 @@
 import { Types } from "mongoose";
 import { ParcelStatus } from "../parcel/parcel.interface";
 import { Parcel } from "../parcel/parcel.model";
-import { IsActive } from "../user/user.interface";
+import { IsActive, Role } from "../user/user.interface";
 import { User } from "../user/user.model";
 
-const now = new Date();
-const sevenDaysAgo = new Date(now).setDate(now.getDate() - 7);
-const fourteenDaysAgo = new Date(now).setDate(now.getDate() - 14);
-const thirtyDaysAgo = new Date(now).setDate(now.getDate() - 30);
+const getDateWindows = () => {
+  const now = new Date();
+  return {
+    sevenDaysAgo: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000),
+    fourteenDaysAgo: new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000),
+    thirtyDaysAgo: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000),
+  };
+};
 
 const getUserStats = async () => {
+  const { sevenDaysAgo, thirtyDaysAgo } = getDateWindows();
   const totalUsersPromise = User.countDocuments();
 
   const totalActiveUsersPromise = User.countDocuments({
@@ -70,6 +75,7 @@ const getUserStats = async () => {
 };
 
 const getParcelsStats = async () => {
+  const { sevenDaysAgo, fourteenDaysAgo, thirtyDaysAgo } = getDateWindows();
   const totalParcelPromise = Parcel.countDocuments();
 
   const totalParcelByStatusPromise = Parcel.aggregate([
@@ -171,6 +177,7 @@ const getParcelsStats = async () => {
 };
 
 const getSenderStats = async (senderId: string) => {
+  const { sevenDaysAgo, fourteenDaysAgo, thirtyDaysAgo } = getDateWindows();
   // Ensure senderId is treated as ObjectId in queries
   const senderObjectId = new Types.ObjectId(senderId);
 
@@ -240,15 +247,45 @@ const getSenderStats = async (senderId: string) => {
     sender: senderObjectId,
   }).then((arr: any[]) => arr.length);
 
-  // Count of parcels per receiver
+  // Count of parcels per receiver (with name/email lookup)
   const parcelsPerReceiverPromise = Parcel.aggregate([
     { $match: { sender: senderObjectId } },
     {
       $group: {
         _id: "$receiver",
+        receiverName: { $first: "$receiverInfo.name" },
+        receiverEmail: { $first: "$receiverInfo.email" },
         count: { $sum: 1 },
       },
     },
+    {
+      $lookup: {
+        from: "users",
+        localField: "_id",
+        foreignField: "_id",
+        as: "userDoc",
+      },
+    },
+    {
+      $project: {
+        _id: 1,
+        count: 1,
+        receiverName: {
+          $ifNull: [
+            { $arrayElemAt: ["$userDoc.name", 0] },
+            { $ifNull: ["$receiverName", "Guest Receiver"] },
+          ],
+        },
+        receiverEmail: {
+          $ifNull: [
+            { $arrayElemAt: ["$userDoc.email", 0] },
+            { $ifNull: ["$receiverEmail", ""] },
+          ],
+        },
+      },
+    },
+    { $sort: { count: -1 } },
+    { $limit: 5 },
   ]);
 
   const [
@@ -326,10 +363,356 @@ const getReceiverStats = async (receiverId: string) => {
   };
 };
 
+const getOperationsReports = async (days = 30) => {
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+  const [
+    totalParcels,
+    pendingPickups,
+    inTransitParcels,
+    deliveredParcels,
+    failedDeliveries,
+    returnedParcels,
+    dailyTrends,
+    avgDurationAgg,
+    courierWorkload,
+  ] = await Promise.all([
+    Parcel.countDocuments({ createdAt: { $gte: since } }),
+    Parcel.countDocuments({
+      currentStatus: {
+        $in: [
+          ParcelStatus.REQUESTED,
+          ParcelStatus.APPROVED,
+          ParcelStatus.PICKUP_ASSIGNED,
+        ],
+      },
+    }),
+    Parcel.countDocuments({
+      currentStatus: {
+        $in: [
+          ParcelStatus.PICKED,
+          ParcelStatus.AT_HUB,
+          ParcelStatus.DISPATCHED,
+          ParcelStatus.IN_TRANSIT,
+          ParcelStatus.OUT_FOR_DELIVERY,
+        ],
+      },
+    }),
+    Parcel.countDocuments({
+      currentStatus: ParcelStatus.DELIVERED,
+      deliveredAt: { $gte: since },
+    }),
+    Parcel.countDocuments({
+      currentStatus: ParcelStatus.DELIVERY_FAILED,
+      updatedAt: { $gte: since },
+    }),
+    Parcel.countDocuments({
+      currentStatus: {
+        $in: [ParcelStatus.RETURN_REQUESTED, ParcelStatus.RETURNED],
+      },
+      updatedAt: { $gte: since },
+    }),
+    Parcel.aggregate([
+      { $match: { createdAt: { $gte: since } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+          booked: { $sum: 1 },
+          delivered: {
+            $sum: {
+              $cond: [{ $eq: ["$currentStatus", ParcelStatus.DELIVERED] }, 1, 0],
+            },
+          },
+          revenue: { $sum: "$fee" },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ]),
+    Parcel.aggregate([
+      {
+        $match: {
+          currentStatus: ParcelStatus.DELIVERED,
+          deliveredAt: { $ne: null },
+        },
+      },
+      {
+        $project: {
+          durationHours: {
+            $divide: [{ $subtract: ["$deliveredAt", "$createdAt"] }, 3600000],
+          },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          avgDeliveryHours: { $avg: "$durationHours" },
+        },
+      },
+    ]),
+    User.aggregate([
+      { $match: { role: "delivery_personnel", isDeleted: false } },
+      {
+        $lookup: {
+          from: "parcels",
+          let: { courierId: "$_id" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    {
+                      $or: [
+                        { $eq: ["$pickupPersonnel", "$$courierId"] },
+                        { $in: ["$$courierId", "$deliveryPersonnel"] },
+                      ],
+                    },
+                    {
+                      $not: {
+                        $in: [
+                          "$currentStatus",
+                          [
+                            ParcelStatus.DELIVERED,
+                            ParcelStatus.RETURNED,
+                            ParcelStatus.CANCELLED,
+                          ],
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+            { $count: "activeCount" },
+          ],
+          as: "activeTasks",
+        },
+      },
+      {
+        $project: {
+          _id: 1,
+          name: 1,
+          email: 1,
+          isActive: 1,
+          activeTaskCount: {
+            $ifNull: [{ $arrayElemAt: ["$activeTasks.activeCount", 0] }, 0],
+          },
+        },
+      },
+      { $sort: { activeTaskCount: -1 } },
+    ]),
+  ]);
+
+  return {
+    days,
+    summary: {
+      totalParcels,
+      pendingPickups,
+      inTransitParcels,
+      deliveredParcels,
+      failedDeliveries,
+      returnedParcels,
+      avgDeliveryHours: Number(
+        (avgDurationAgg[0]?.avgDeliveryHours || 0).toFixed(1)
+      ),
+    },
+    dailyTrends: dailyTrends.map((d: any) => ({
+      date: d._id,
+      booked: d.booked,
+      delivered: d.delivered,
+      revenue: d.revenue,
+    })),
+    courierWorkload,
+  };
+};
+
+const getCustomerStats = async (customerId: string) => {
+  const customerObjectId = new Types.ObjectId(customerId);
+  const terminalStatuses = [
+    ParcelStatus.DELIVERED,
+    ParcelStatus.RETURNED,
+    ParcelStatus.CANCELLED,
+  ];
+
+  const [
+    outgoingTotal,
+    outgoingActive,
+    outgoingDelivered,
+    outgoingSpendAgg,
+    incomingTotal,
+    incomingActive,
+    incomingDelivered,
+    awaitingDelivery,
+    recentParcels,
+  ] = await Promise.all([
+    Parcel.countDocuments({ sender: customerObjectId }),
+    Parcel.countDocuments({
+      sender: customerObjectId,
+      currentStatus: { $nin: terminalStatuses },
+    }),
+    Parcel.countDocuments({
+      sender: customerObjectId,
+      currentStatus: ParcelStatus.DELIVERED,
+    }),
+    Parcel.aggregate([
+      {
+        $match: {
+          sender: customerObjectId,
+          currentStatus: { $ne: ParcelStatus.CANCELLED },
+        },
+      },
+      { $group: { _id: null, totalSpent: { $sum: "$fee" } } },
+    ]),
+    Parcel.countDocuments({ receiver: customerObjectId }),
+    Parcel.countDocuments({
+      receiver: customerObjectId,
+      currentStatus: { $nin: terminalStatuses },
+    }),
+    Parcel.countDocuments({
+      receiver: customerObjectId,
+      currentStatus: ParcelStatus.DELIVERED,
+    }),
+    Parcel.countDocuments({
+      receiver: customerObjectId,
+      currentStatus: ParcelStatus.OUT_FOR_DELIVERY,
+    }),
+    Parcel.find({
+      $or: [{ sender: customerObjectId }, { receiver: customerObjectId }],
+    })
+      .sort({ updatedAt: -1 })
+      .limit(8)
+      .select(
+        "trackingId currentStatus fee sender receiver senderInfo.name receiverInfo.name receiverInfo.city deliveryAddress updatedAt createdAt"
+      )
+      .lean(),
+  ]);
+
+  const recentActivity = recentParcels.map((p: any) => ({
+    _id: p._id,
+    trackingId: p.trackingId,
+    currentStatus: p.currentStatus,
+    fee: p.fee,
+    direction:
+      p.sender?.toString() === customerId ? "outgoing" : "incoming",
+    counterpartyName:
+      p.sender?.toString() === customerId
+        ? p.receiverInfo?.name || "Recipient"
+        : p.senderInfo?.name || "Sender",
+    destination: p.receiverInfo?.city || p.deliveryAddress || "",
+    updatedAt: p.updatedAt,
+    createdAt: p.createdAt,
+  }));
+
+  return {
+    outgoing: {
+      total: outgoingTotal,
+      active: outgoingActive,
+      delivered: outgoingDelivered,
+      totalSpent: outgoingSpendAgg[0]?.totalSpent || 0,
+    },
+    incoming: {
+      total: incomingTotal,
+      active: incomingActive,
+      delivered: incomingDelivered,
+      awaitingDelivery,
+    },
+    recentActivity,
+  };
+};
+
+const getSuperAdminOversight = async () => {
+  const terminalStatuses = [
+    ParcelStatus.DELIVERED,
+    ParcelStatus.RETURNED,
+    ParcelStatus.CANCELLED,
+  ];
+
+  const [
+    usersByRole,
+    admins,
+    blockedUsersCount,
+    migratedUsersCount,
+    legacyRoleUsersCount,
+    totalParcels,
+    activeParcels,
+    deliveredParcels,
+    failedOrReturnedParcels,
+    recentAuditEvents,
+  ] = await Promise.all([
+    User.aggregate([
+      { $match: { isDeleted: false } },
+      { $group: { _id: "$role", count: { $sum: 1 } } },
+    ]),
+    User.find({
+      role: { $in: [Role.ADMIN, Role.SUPER_ADMIN] },
+      isDeleted: false,
+    })
+      .select("name email role isActive isVerified createdAt")
+      .sort({ role: -1, createdAt: -1 })
+      .lean(),
+    User.countDocuments({ isActive: IsActive.BLOCKED, isDeleted: false }),
+    User.countDocuments({ migratedFromRole: { $exists: true, $ne: null } }),
+    User.countDocuments({
+      role: { $in: [Role.SENDER, Role.RECEIVER] },
+      isDeleted: false,
+    }),
+    Parcel.countDocuments(),
+    Parcel.countDocuments({ currentStatus: { $nin: terminalStatuses } }),
+    Parcel.countDocuments({ currentStatus: ParcelStatus.DELIVERED }),
+    Parcel.countDocuments({
+      currentStatus: {
+        $in: [
+          ParcelStatus.DELIVERY_FAILED,
+          ParcelStatus.RETURN_REQUESTED,
+          ParcelStatus.RETURNED,
+        ],
+      },
+    }),
+    Parcel.aggregate([
+      { $unwind: "$statusLog" },
+      { $sort: { "statusLog.updatedAt": -1 } },
+      { $limit: 15 },
+      {
+        $project: {
+          trackingId: 1,
+          status: "$statusLog.status",
+          note: "$statusLog.note",
+          location: "$statusLog.location",
+          timestamp: "$statusLog.updatedAt",
+        },
+      },
+    ]),
+  ]);
+
+  return {
+    usersByRole: usersByRole.reduce((acc: Record<string, number>, item: any) => {
+      acc[item._id] = item.count;
+      return acc;
+    }, {}),
+    admins,
+    securitySummary: {
+      blockedUsersCount,
+      migratedUsersCount,
+      legacyRoleUsersCount,
+    },
+    parcelSummary: {
+      totalParcels,
+      activeParcels,
+      deliveredParcels,
+      failedOrReturnedParcels,
+    },
+    recentAuditEvents,
+  };
+};
+
 export const StatsService = {
   // system stats for admin
   getParcelsStats,
   getUserStats,
+  getOperationsReports,
+  getSuperAdminOversight,
+
+  // unified customer stats
+  getCustomerStats,
 
   // receiver stats for receiver
   getReceiverStats,

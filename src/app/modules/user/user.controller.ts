@@ -161,6 +161,48 @@ const blockStatusUser = catchAsync(
 
 // function => try-catch catch => req-res function
 
+const getSavedAddresses = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const decodedToken = req.user as JwtPayload;
+    const addresses = await UserServices.getSavedAddresses(decodedToken.userId);
+    sendResponse(res, {
+      success: true,
+      statusCode: httpStatus.OK,
+      message: "Saved addresses retrieved successfully",
+      data: addresses,
+    });
+  }
+);
+
+const addSavedAddress = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const decodedToken = req.user as JwtPayload;
+    const addresses = await UserServices.addSavedAddress(decodedToken.userId, req.body);
+    sendResponse(res, {
+      success: true,
+      statusCode: httpStatus.CREATED,
+      message: "Saved address added successfully",
+      data: addresses,
+    });
+  }
+);
+
+const deleteSavedAddress = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const decodedToken = req.user as JwtPayload;
+    const addresses = await UserServices.deleteSavedAddress(
+      decodedToken.userId,
+      req.params.addressId
+    );
+    sendResponse(res, {
+      success: true,
+      statusCode: httpStatus.OK,
+      message: "Saved address deleted successfully",
+      data: addresses,
+    });
+  }
+);
+
 export const UserControllers = {
   getAllUsers,
   getMe,
@@ -169,6 +211,9 @@ export const UserControllers = {
   createAdmin,
   createDeliveryPersonnel,
   blockStatusUser,
+  getSavedAddresses,
+  addSavedAddress,
+  deleteSavedAddress,
 };
 
 // route matching -> controller -> service -> model -> DB

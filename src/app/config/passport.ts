@@ -7,8 +7,9 @@ import {
   VerifyCallback,
 } from "passport-google-oauth20";
 import { Strategy as LocalStrategy } from "passport-local";
-import { IsActive, Role } from "../modules/user/user.interface";
+import { IsActive, isCustomerRole, Role } from "../modules/user/user.interface";
 import { User } from "../modules/user/user.model";
+import { claimGuestParcelsForUser } from "../modules/parcel/parcel.utils";
 import { envVars } from "./env";
 
 passport.use(
@@ -19,7 +20,7 @@ passport.use(
     },
     async (email: string, password: string, done) => {
       try {
-        const userIsExist = await User.findOne({ email });
+        const userIsExist = await User.findOne({ email }).select("+password");
 
         // if (!userIsExist) {
         //     return done(null, false, { message: "User does not exist" })
@@ -108,8 +109,9 @@ passport.use(
           (userIsExist.isActive === IsActive.BLOCKED ||
             userIsExist.isActive === IsActive.INACTIVE)
         ) {
-          // throw new AppError(httpStatus.BAD_REQUEST, `User is ${userIsExist.isActive}`)
-          done(`User is ${userIsExist.isActive}`);
+          return done(null, false, {
+            message: `User is ${userIsExist.isActive}`,
+          });
         }
 
         if (userIsExist && userIsExist.isDeleted) {
@@ -122,7 +124,7 @@ passport.use(
             email,
             name: profile.displayName,
             picture: profile.photos?.[0].value,
-            role: Role.SENDER,
+            role: Role.CUSTOMER,
             isVerified: true,
             auths: [
               {
@@ -131,6 +133,14 @@ passport.use(
               },
             ],
           });
+        }
+
+        if (userIsExist.isVerified && isCustomerRole(userIsExist.role)) {
+          await claimGuestParcelsForUser(
+            userIsExist._id,
+            userIsExist.email,
+            userIsExist.phone
+          );
         }
 
         return done(null, userIsExist);

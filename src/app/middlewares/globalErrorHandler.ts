@@ -20,14 +20,14 @@ export const globalErrorHandler = async (
     console.log(err);
   }
 
-  if (req.file) {
+  if (req.file?.path) {
     await deleteImageFromCloudinary(req.file.path);
   }
 
   if (req.files && Array.isArray(req.files) && req.files.length > 0) {
-    const imageUrls = (req.files as Express.Multer.File[]).map(
-      (file) => file.path
-    );
+    const imageUrls = (req.files as Express.Multer.File[])
+      .map((file) => file.path)
+      .filter(Boolean);
 
     await Promise.all(imageUrls.map((url) => deleteImageFromCloudinary(url)));
   }
@@ -59,6 +59,9 @@ export const globalErrorHandler = async (
     statusCode = simplifiedError.statusCode as number;
     errorSources = simplifiedError.errorSources as TErrorSources[];
     message = simplifiedError.message;
+  } else if (err.name === "JsonWebTokenError" || err.name === "TokenExpiredError") {
+    statusCode = 401;
+    message = err.message;
   } else if (err instanceof AppError) {
     statusCode = err.statusCode;
     message = err.message;

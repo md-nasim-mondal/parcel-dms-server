@@ -3,7 +3,6 @@
 import { v2 as cloudinary, type UploadApiResponse } from "cloudinary";
 import { envVars } from "./env";
 import AppError from "../errorHelpers/AppError";
-import stream from "stream";
 
 cloudinary.config({
   cloud_name: envVars.CLOUDINARY.CLOUDINARY_CLOUD_NAME,
@@ -11,36 +10,55 @@ cloudinary.config({
   api_secret: envVars.CLOUDINARY.CLOUDINARY_API_SECRET,
 });
 
+export const isCloudinaryConfigured = (): boolean => {
+  const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } =
+    envVars.CLOUDINARY;
+  return Boolean(
+    CLOUDINARY_CLOUD_NAME &&
+    CLOUDINARY_API_KEY &&
+    CLOUDINARY_API_SECRET &&
+    CLOUDINARY_CLOUD_NAME !== "test_cloud" &&
+    CLOUDINARY_CLOUD_NAME !== "your_cloudinary_cloud_name",
+  );
+};
+
 export const uploadBufferToCloudinary = async (
   buffer: Buffer,
-  fileName: string
+  fileName: string,
+  folder = "swiftdrop/pod",
 ): Promise<UploadApiResponse | undefined> => {
   try {
     return new Promise((resolve, reject) => {
-      const public_id = `pdf/${fileName}-${Date.now()}`;
-
-      const bufferStream = new stream.PassThrough();
-      bufferStream.end(buffer);
+      const public_id = `${fileName}-${Date.now()}`;
 
       cloudinary.uploader
         .upload_stream(
           {
-            resource_type: "auto",
-            public_id: public_id,
-            folder: "pdf",
+            resource_type: "image",
+            public_id,
+            folder,
           },
           (error, result) => {
             if (error) {
               return reject(error);
             }
             resolve(result);
-          }
+          },
         )
         .end(buffer);
     });
   } catch (error: any) {
     console.log(error);
-    throw new AppError(401, `Error uploading file! ${error.message}`);
+    throw new AppError(502, `Error uploading file: ${error.message}`);
+  }
+};
+
+export const deleteAssetFromCloudinary = async (publicId: string) => {
+  if (!publicId) return;
+  try {
+    await cloudinary.uploader.destroy(publicId, { resource_type: "image" });
+  } catch (error: any) {
+    console.error("Cloudinary cleanup failed:", error?.message);
   }
 };
 

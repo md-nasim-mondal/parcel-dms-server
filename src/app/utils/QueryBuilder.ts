@@ -1,6 +1,9 @@
 import { Query } from "mongoose";
 import { excludeField } from "../constants";
 
+const escapeRegex = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 export class QueryBuilder<T> {
   public modelQuery: Query<T[], T>;
   public readonly query: Record<string, string>;
@@ -35,7 +38,9 @@ export class QueryBuilder<T> {
         caseInsensitiveFilter[key] = value === "true"; // স্ট্রিং "true" কে boolean true তে কনভার্ট করুন
       } else if (typeof value === "string") {
         // অন্যান্য স্ট্রিং ফিল্ডের জন্য আগের মতোই regex ব্যবহার করুন
-        caseInsensitiveFilter[key] = { $regex: new RegExp(`^${value}$`, "i") };
+        caseInsensitiveFilter[key] = {
+          $regex: new RegExp(`^${escapeRegex(value)}$`, "i"),
+        };
       } else {
         // অন্য কোনো টাইপ থাকলে সরাসরি সেট করুন
         caseInsensitiveFilter[key] = value;
@@ -53,10 +58,11 @@ export class QueryBuilder<T> {
     const searchTerm = this.query.searchTerm;
 
     // FIX 2: if searchTerm than used search query
-    if (searchTerm) {
+    if (searchTerm && typeof searchTerm === "string") {
+      const safeTerm = escapeRegex(searchTerm.slice(0, 100));
       const searchQuery = {
         $or: searchableField.map((field) => ({
-          [field]: { $regex: searchTerm, $options: "i" },
+          [field]: { $regex: safeTerm, $options: "i" },
         })),
       };
       this.modelQuery = this.modelQuery.find(searchQuery);
@@ -78,8 +84,8 @@ export class QueryBuilder<T> {
   }
 
   paginate(): this {
-    const page = Number(this.query.page) || 1;
-    const limit = Number(this.query.limit) || 10;
+    const page = Math.max(Number(this.query.page) || 1, 1);
+    const limit = Math.min(Math.max(Number(this.query.limit) || 10, 1), 100);
     const skip = (page - 1) * limit;
     this.modelQuery = this.modelQuery.skip(skip).limit(limit);
     return this;
@@ -94,8 +100,8 @@ export class QueryBuilder<T> {
     const totalDocuments = await this.modelQuery.model.countDocuments(
       filterQuery
     );
-    const page = Number(this.query.page) || 1;
-    const limit = Number(this.query.limit) || 10;
+    const page = Math.max(Number(this.query.page) || 1, 1);
+    const limit = Math.min(Math.max(Number(this.query.limit) || 10, 1), 100);
     const totalPage = Math.ceil(totalDocuments / limit);
 
     return { page, limit, total: totalDocuments, totalPage };

@@ -254,9 +254,75 @@ const getParcelByTrackingId = catchAsync(
   }
 );
 
+const estimateParcelFee = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const result = await ParcelService.estimateParcelFee(req.body);
+    sendResponse(res, {
+      success: true,
+      statusCode: httpStatus.OK,
+      message: "Fee breakdown calculated successfully",
+      data: result,
+    });
+  }
+);
+
+const reschedulePickup = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const user = req.user as JwtPayload;
+    const result = await ParcelService.reschedulePickup(
+      req.params.id,
+      user.userId,
+      user.role,
+      req.body.pickupSlotId
+    );
+    sendResponse(res, {
+      success: true,
+      statusCode: httpStatus.OK,
+      message: "Pickup rescheduled successfully",
+      data: result,
+    });
+  }
+);
+
+const assignPickupPersonnel = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const adminId = (req.user as JwtPayload).userId;
+    const result = await ParcelService.assignPickupPersonnel(
+      req.params.id,
+      adminId,
+      req.body.pickupPersonnelId
+    );
+    sendResponse(res, {
+      success: true,
+      statusCode: httpStatus.OK,
+      message: "Pickup personnel assigned successfully",
+      data: result,
+    });
+  }
+);
+
+const initiateReturnToSender = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const adminId = (req.user as JwtPayload).userId;
+    const result = await ParcelService.initiateReturnToSender(
+      req.params.id,
+      adminId,
+      req.body
+    );
+    sendResponse(res, {
+      success: true,
+      statusCode: httpStatus.OK,
+      message: "Return workflow updated successfully",
+      data: result,
+    });
+  }
+);
+
 export const ParcelController = {
   // Parcel Sender Controller
   createParcel,
+  estimateParcelFee,
+  reschedulePickup,
   cancelParcel,
   deleteParcel,
   getSenderParcels,
@@ -269,6 +335,8 @@ export const ParcelController = {
   //Parcel Admin Controllers
   getAllParcels,
   updateParcelStatus,
+  assignPickupPersonnel,
+  initiateReturnToSender,
   blockStatusParcel,
   createParcelByAdmin,
   getParcelById,

@@ -17,14 +17,33 @@ router.get(
   StatsController.getUserStats
 );
 
-// receiver stats route for receiver
+router.get(
+  "/reports",
+  checkAuth(Role.ADMIN, Role.SUPER_ADMIN),
+  StatsController.getOperationsReports
+);
+
+router.get(
+  "/super-admin",
+  checkAuth(Role.SUPER_ADMIN),
+  StatsController.getSuperAdminOversight
+);
+
+// unified customer stats
+router.get(
+  "/customer",
+  checkAuth(Role.CUSTOMER),
+  StatsController.getCustomerStats
+);
+
+// receiver stats route for receiver (legacy alias)
 router.get(
   "/receiver",
-  checkAuth(Role.RECEIVER),
+  checkAuth(Role.CUSTOMER),
   StatsController.getReceiverStats
 );
 
-// sender stats route for sender
-router.get("/sender", checkAuth(Role.SENDER), StatsController.getSenderStats);
+// sender stats route for sender (legacy alias)
+router.get("/sender", checkAuth(Role.CUSTOMER), StatsController.getSenderStats);
 
 export const StatsRoutes = router;
