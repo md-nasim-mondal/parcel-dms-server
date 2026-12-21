@@ -11,6 +11,7 @@ interface DemoAccountSeed {
   role: Role;
   phone: string;
   defaultAddress?: string;
+  branch?: string;
 }
 
 const DEMO_ACCOUNTS: DemoAccountSeed[] = [
@@ -36,11 +37,20 @@ const DEMO_ACCOUNTS: DemoAccountSeed[] = [
     defaultAddress: "Dhanmondi 27, Dhaka",
   },
   {
-    name: "Demo Courier",
+    name: "Demo Courier (Dhaka Metro)",
     email: "courier.demo@swiftdrop.app",
     role: Role.DELIVERY_PERSONNEL,
     phone: "01711000003",
     defaultAddress: "Mirpur 10 Hub, Dhaka",
+    branch: "Dhaka Metro",
+  },
+  {
+    name: "Demo Courier (Chattogram)",
+    email: "courier.ctg@swiftdrop.app",
+    role: Role.DELIVERY_PERSONNEL,
+    phone: "01711000004",
+    defaultAddress: "Agrabad Hub, Chattogram",
+    branch: "Chattogram",
   },
 ];
 
@@ -70,6 +80,7 @@ export const seedDemoAccounts = async (): Promise<void> => {
           role: account.role,
           phone: account.phone,
           defaultAddress: account.defaultAddress,
+          branch: account.branch || "Dhaka Metro",
           isVerified: true,
           isActive: IsActive.ACTIVE,
           isDeleted: false,

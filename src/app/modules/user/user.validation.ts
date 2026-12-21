@@ -62,6 +62,7 @@ export const createAdminZodSchema = createUserZodSchema.extend({
 
 export const createDeliveryPersonnelZodSchema = createUserZodSchema.extend({
   role: z.enum([Role.DELIVERY_PERSONNEL] as [string]),
+  branch: z.string().min(2).max(60).optional(),
 });
 // ----------------- Update User Schema -----------------
 export const updateUserZodSchema = z.object({
@@ -81,6 +82,7 @@ export const updateUserZodSchema = z.object({
     })
     .optional(),
   role: z.enum(Object.values(Role) as [string]).optional(),
+  branch: z.string().min(2).max(60).optional(),
   isActive: z.enum(Object.values(IsActive) as [string]).optional(),
   isDeleted: z.boolean().optional(),
   isVerified: z.boolean().optional(),

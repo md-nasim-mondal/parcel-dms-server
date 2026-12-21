@@ -37,6 +37,7 @@ const userSchema = new Schema<IUser>(
     phone: { type: String },
     picture: { type: String },
     defaultAddress: { type: String },
+    branch: { type: String, default: "Dhaka Metro" },
     savedAddresses: { type: [savedAddressSchema], default: [] },
     migratedFromRole: { type: String, default: null },
     isDeleted: { type: Boolean, default: false },

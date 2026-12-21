@@ -83,13 +83,21 @@ const getCourierTasks = async (courierId: string) => {
     $or: [{ pickupPersonnel: objectId }, { deliveryPersonnel: objectId }],
     currentStatus: { $in: activeStatuses },
   })
-    .select("-deliveryOtpHash")
+    .select("+deliveryOtpHash")
     .populate("sender", "name phone email")
     .populate("receiver", "name phone email")
     .sort({ updatedAt: -1 })
     .lean();
 
-  return tasks;
+  return tasks.map((task) => {
+    const { deliveryOtpHash, ...safeTask } = task as typeof task & {
+      deliveryOtpHash?: string;
+    };
+    return {
+      ...safeTask,
+      otpChallengeActive: Boolean(deliveryOtpHash),
+    };
+  });
 };
 
 const getCourierHistory = async (courierId: string) => {
@@ -283,15 +291,24 @@ const updateProgress = async (
     throw new AppError(httpStatus.CONFLICT, "Concurrent status update conflict");
   }
 
-  if (payload.status === ParcelStatus.OUT_FOR_DELIVERY && parcel.receiver) {
-    await createNotification({
-      userId: parcel.receiver,
-      parcelId: parcel._id,
-      type: "out_for_delivery",
-      title: `Out for Delivery (${parcel.trackingId})`,
-      message: "Your parcel is out for delivery. Prepare to verify delivery.",
-      eventKey: `ofd:${parcel._id}:${parcel.attemptCount || 0}`,
-    });
+  if (payload.status === ParcelStatus.OUT_FOR_DELIVERY) {
+    if (parcel.receiver) {
+      await createNotification({
+        userId: parcel.receiver,
+        parcelId: parcel._id,
+        type: "out_for_delivery",
+        title: `Out for Delivery (${parcel.trackingId})`,
+        message: "Your parcel is out for delivery. Prepare to verify delivery.",
+        eventKey: `ofd:${parcel._id}:${parcel.attemptCount || 0}`,
+      });
+    }
+    // Automatically issue a 6-digit Delivery OTP when marked Out for Delivery (if not recently sent)
+    if (
+      !parcel.deliveryOtpSentAt ||
+      Date.now() - parcel.deliveryOtpSentAt.getTime() >= 60 * 1000
+    ) {
+      await initiateDeliveryOtp(parcelId, courierId);
+    }
   }
 
   return updated;
