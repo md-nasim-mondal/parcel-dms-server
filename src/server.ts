@@ -1,5 +1,5 @@
 import { Server } from "http";
-import type { Request, Response, NextFunction } from "express";
+import type { NextFunction, Request, Response } from "express";
 import mongoose from "mongoose";
 import app from "./app";
 import { envVars } from "./app/config/env";
@@ -9,23 +9,31 @@ import { seedSuperAdmin } from "./app/utils/seedSuperAdmin";
 
 let server: Server;
 let initPromise: Promise<void> | null = null;
+let seededOnce = false;
 
 export const ensureServerReady = async (): Promise<void> => {
-  if (mongoose.connection.readyState === 1) {
+  if (mongoose.connection.readyState === 1 && seededOnce) {
     return;
   }
   if (!initPromise) {
     initPromise = (async () => {
-      await connectRedis();
-      if (mongoose.connection.readyState !== 1) {
-        await mongoose.connect(envVars.DB_URL, {
-          dbName: "parcel-dms-db",
-          serverSelectionTimeoutMS: 8000,
-        });
-        console.log("Connected to DB!!");
+      await Promise.all([
+        connectRedis(),
+        mongoose.connection.readyState !== 1
+          ? mongoose
+              .connect(envVars.DB_URL, {
+                dbName: "parcel-dms-db",
+                serverSelectionTimeoutMS: 5000,
+              })
+              .then(() => console.log("Connected to DB!!"))
+          : Promise.resolve(),
+      ]);
+
+      if (!seededOnce) {
+        seededOnce = true;
+        await seedSuperAdmin();
+        await seedDemoAccounts();
       }
-      await seedSuperAdmin();
-      await seedDemoAccounts();
     })().catch((err) => {
       initPromise = null;
       throw err;
@@ -34,18 +42,34 @@ export const ensureServerReady = async (): Promise<void> => {
   await initPromise;
 };
 
-// Vercel serverless handler: ensure DB/Redis/seed initialization before Express routes
+// Vercel serverless handler: respond to CORS preflight and "/" immediately,
+// and initialize DB/Redis lazily for API requests without crashing on raw Node res.
 const vercelHandler = async (req: Request, res: Response, next?: NextFunction) => {
   try {
-    await ensureServerReady();
-    return (app as unknown as (req: Request, res: Response, next?: NextFunction) => void)(req, res, next);
+    if (req.method !== "OPTIONS" && req.url !== "/") {
+      await ensureServerReady();
+    }
+    return (
+      app as unknown as (
+        req: Request,
+        res: Response,
+        next?: NextFunction
+      ) => void
+    )(req, res, next);
   } catch (error) {
     console.error("Serverless handler error:", error);
     if (!res.headersSent) {
-      res.status(500).json({
-        success: false,
-        message: "Server initialization failed",
-      });
+      res.statusCode = 500;
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({
+          success: false,
+          message:
+            error instanceof Error
+              ? error.message
+              : "Server initialization failed",
+        })
+      );
     }
   }
 };
